@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!--
+        MindNook「04 · 双弧幽隅」Adaptive Icon 前景层：
+        - 严格等比缩放居中至 108×108 画布的 66dp 安全区内（外弧端点距圆心 21.20dp，最外边缘 24.68dp ≤ 30dp）；
+        - 外弧宣纸白 #FAF9F6，内弧暖琥珀 #D9A654，圆头收笔。
+    -->
+    <path
+        android:pathData="M43.50,72.42 A20.60,20.60 0 1,1 72.42,43.50"
+        android:strokeColor="#FAF9F6"
+        android:strokeWidth="6.96"
+        android:strokeLineCap="round" />
+    <path
+        android:pathData="M68.31,54.27 A11.14,11.14 0 0,1 54.27,68.31"
+        android:strokeColor="#D9A654"
+        android:strokeWidth="6.96"
+        android:strokeLineCap="round" />
+</vector>

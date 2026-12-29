@@ -1,0 +1,21 @@
+# Gradle / Android build artifacts
+.gradle/
+build/
+app/build/
+captures/
+.cxx/
+
+# Local machine config & secrets (NEVER commit API keys or SDK paths)
+local.properties
+*.jks
+*.keystore
+*.p12
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
