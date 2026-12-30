@@ -22,10 +22,10 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.QuestionAnswer
-import androidx.compose.material.icons.outlined.Tune
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.QuestionAnswer
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,6 +46,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.data.network.DataResult
@@ -144,13 +145,12 @@ fun LessonScreen(
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
-        containerColor = colors.canvas,
+        containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
         topBar = {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(colors.canvas)
                     .statusBarsPadding(),
             ) {
                 Row(
@@ -161,7 +161,7 @@ fun LessonScreen(
                 ) {
                     IconButton(onClick = onBack) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
                             contentDescription = "返回",
                             tint = colors.textPrimary,
                         )
@@ -186,7 +186,7 @@ fun LessonScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Icon(
-                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                imageVector = Icons.Rounded.KeyboardArrowDown,
                                 contentDescription = "切换章节",
                                 tint = colors.primary,
                                 modifier = Modifier.size(18.dp),
@@ -206,7 +206,7 @@ fun LessonScreen(
                     }
                     TextButton(onClick = { showRequirementSheet = true }) {
                         Icon(
-                            imageVector = Icons.Outlined.Tune,
+                            imageVector = Icons.Rounded.Tune,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(16.dp),
@@ -242,7 +242,7 @@ fun LessonScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.QuestionAnswer,
+                            imageVector = Icons.Rounded.QuestionAnswer,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(18.dp),
@@ -442,6 +442,7 @@ fun LessonScreen(
             lecture = lecture,
             activeRequirement = activeLessonRequirement,
             repository = repository,
+            subjectId = bundle.subjectKey,
             onDismiss = { showAskTeacherSheet = false },
         )
     }

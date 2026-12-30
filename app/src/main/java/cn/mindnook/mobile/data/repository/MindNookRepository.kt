@@ -7,6 +7,16 @@ import cn.mindnook.mobile.data.RuntimeConfigSnapshot
 import cn.mindnook.mobile.data.cache.DataStoreLocalDataCache
 import cn.mindnook.mobile.data.cache.InMemoryLocalDataCache
 import cn.mindnook.mobile.data.cache.LocalDataCache
+import cn.mindnook.mobile.data.memory.InMemoryMemoryStore
+import cn.mindnook.mobile.data.memory.LocalMemoryDatabase
+import cn.mindnook.mobile.data.memory.LocalMemoryEngine
+import cn.mindnook.mobile.data.memory.MemoryBackingStore
+import cn.mindnook.mobile.data.memory.MemoryContextBundle
+import cn.mindnook.mobile.data.memory.MemoryEntry
+import cn.mindnook.mobile.data.memory.MemoryExtractor
+import cn.mindnook.mobile.data.memory.MemoryPromptAssembler
+import cn.mindnook.mobile.data.memory.MemoryUndoToken
+import cn.mindnook.mobile.data.memory.MemoryUpsertResult
 import cn.mindnook.mobile.data.mock.CommunityMaterialItem
 import cn.mindnook.mobile.data.mock.MockMindNookDataSource
 import cn.mindnook.mobile.data.mock.SubjectArchiveGroup
@@ -14,11 +24,16 @@ import cn.mindnook.mobile.data.network.ApiError
 import cn.mindnook.mobile.data.network.ApiErrorKind
 import cn.mindnook.mobile.data.network.ApiErrorParser
 import cn.mindnook.mobile.data.network.DataResult
+import cn.mindnook.mobile.data.network.DirectLlmClient
 import cn.mindnook.mobile.data.network.EmptyReason
 import cn.mindnook.mobile.data.network.MindNookNetworkClient
 import cn.mindnook.mobile.data.network.MultipartUploadHelper
 import cn.mindnook.mobile.data.network.PersistentCookieJar
 import cn.mindnook.mobile.data.network.SharedPreferencesCookieStorage
+import cn.mindnook.mobile.data.source.LocalSourceCache
+import cn.mindnook.mobile.data.source.LocalSourceEntry
+import cn.mindnook.mobile.data.source.LocalSourceSaveResult
+import cn.mindnook.mobile.data.source.LocalSourceSnippet
 import cn.mindnook.mobile.model.*
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
@@ -28,6 +43,32 @@ import java.io.File
  * MindNook 统一数据跑腿层接口（窗口 B 的所有 ViewModel 只能依赖本接口，严禁绕过 Repository 直连网络）。
  */
 interface MindNookRepository {
+    val localSourceCache: LocalSourceCache? get() = null
+
+    suspend fun saveLocalSource(
+        bytes: ByteArray,
+        fileName: String,
+        mimeType: String,
+        subjectId: String? = null,
+        profileMode: String? = null,
+        pageCount: Int? = null,
+    ): LocalSourceSaveResult? = localSourceCache?.saveOrReuse(
+        bytes, fileName, mimeType, pageCount, subjectId, profileMode,
+    )
+
+    suspend fun listLocalSources(subjectId: String? = null): List<LocalSourceEntry> =
+        localSourceCache?.listSources(subjectId).orEmpty()
+
+    suspend fun deleteLocalSource(sha256: String): Boolean =
+        localSourceCache?.deleteSource(sha256) ?: false
+
+    suspend fun deleteLocalSource(sha256: String, subjectId: String): Boolean =
+        localSourceCache?.deleteSource(sha256, subjectId) ?: false
+
+    suspend fun searchLocalSourceSnippets(query: String, subjectId: String? = null): List<LocalSourceSnippet> =
+        localSourceCache?.searchCachedSnippets(query, subjectId).orEmpty()
+
+
     // ---- 运行期三模与分模块联调配置 ----
     fun currentRuntimeConfig(): RuntimeConfigSnapshot
     fun updateRuntimeConfig(
@@ -101,6 +142,43 @@ interface MindNookRepository {
     suspend fun submitDrill(drillId: String, body: DrillSubmitRequest): DataResult<DrillGrade>
     suspend fun listWorkflows(status: String? = null): DataResult<List<WorkflowTask>>
     fun streamChatMessage(sessionId: String, input: SendMessageInput): Flow<ChatStreamEvent>
+
+    // ---- 本地结构化学习记忆库（SQLite + FTS5 + 2-gram，三模绝对隔离） ----
+    val localMemoryEngine: LocalMemoryEngine
+    val memoryPromptAssembler: MemoryPromptAssembler
+    val memoryExtractor: MemoryExtractor
+
+    fun buildLocalMemoryContext(
+        subjectId: String? = null,
+        userQuery: String = "",
+        isExamMode: Boolean = false,
+        maxChars: Int = MemoryPromptAssembler.DEFAULT_MAX_CHARS,
+        profileMode: ConnectionMode = currentRuntimeConfig().connectionMode,
+    ): MemoryContextBundle
+
+    fun searchLocalMemories(
+        query: String = "",
+        subjectId: String? = null,
+        includeArchived: Boolean = false,
+        profileMode: ConnectionMode = currentRuntimeConfig().connectionMode,
+    ): List<MemoryEntry>
+
+    fun upsertLocalMemory(
+        entry: MemoryEntry,
+        dedupeKey: String? = null,
+    ): MemoryUpsertResult
+
+    fun deleteLocalMemory(
+        id: String,
+        profileMode: ConnectionMode = currentRuntimeConfig().connectionMode,
+    ): MemoryUndoToken?
+
+    fun restoreLocalMemory(token: MemoryUndoToken): Boolean
+
+    fun toggleLocalMemoryPin(
+        id: String,
+        profileMode: ConnectionMode = currentRuntimeConfig().connectionMode,
+    ): MemoryEntry?
 }
 
 /**
@@ -114,7 +192,17 @@ class MindNookRepositoryImpl(
     private val mockDataSource: MockMindNookDataSource = MockMindNookDataSource(),
     private val localCache: LocalDataCache = InMemoryLocalDataCache(),
     private val useMockDataOverride: Boolean? = null,
+    private val memoryStore: MemoryBackingStore = InMemoryMemoryStore(),
+    private val directLlmClient: DirectLlmClient = DirectLlmClient.default,
+    override val localSourceCache: LocalSourceCache? = null,
 ) : MindNookRepository {
+
+    override val localMemoryEngine: LocalMemoryEngine = LocalMemoryEngine(memoryStore)
+    override val memoryPromptAssembler: MemoryPromptAssembler = MemoryPromptAssembler(memoryStore)
+    override val memoryExtractor: MemoryExtractor = MemoryExtractor(
+        engine = localMemoryEngine,
+        directLlmClient = directLlmClient,
+    )
 
     /** 兼容旧版单元测试构造方法 `(networkClient, mockDataSource, useMockData)`。 */
     constructor(
@@ -463,8 +551,52 @@ class MindNookRepositoryImpl(
         if (shouldUseMockCore()) mockDataSource.streamChatMessage(sessionId, input)
         else requireNetwork().sseResumeClient.streamChatMessage(sessionId, input)
 
+    override fun buildLocalMemoryContext(
+        subjectId: String?,
+        userQuery: String,
+        isExamMode: Boolean,
+        maxChars: Int,
+        profileMode: ConnectionMode,
+    ): MemoryContextBundle = memoryPromptAssembler.buildContext(
+        profileMode = profileMode,
+        subjectId = subjectId,
+        userQuery = userQuery,
+        isExamMode = isExamMode,
+        maxChars = maxChars,
+    )
+
+    override fun searchLocalMemories(
+        query: String,
+        subjectId: String?,
+        includeArchived: Boolean,
+        profileMode: ConnectionMode,
+    ): List<MemoryEntry> = localMemoryEngine.search(
+        profileMode = profileMode,
+        query = query,
+        subjectId = subjectId,
+        includeArchived = includeArchived,
+    )
+
+    override fun upsertLocalMemory(
+        entry: MemoryEntry,
+        dedupeKey: String?,
+    ): MemoryUpsertResult = localMemoryEngine.upsert(entry = entry, dedupeKey = dedupeKey)
+
+    override fun deleteLocalMemory(
+        id: String,
+        profileMode: ConnectionMode,
+    ): MemoryUndoToken? = localMemoryEngine.delete(id = id, profileMode = profileMode)
+
+    override fun restoreLocalMemory(token: MemoryUndoToken): Boolean =
+        localMemoryEngine.restore(token)
+
+    override fun toggleLocalMemoryPin(
+        id: String,
+        profileMode: ConnectionMode,
+    ): MemoryEntry? = localMemoryEngine.togglePin(id = id, profileMode = profileMode)
+
     companion object {
-        /** Android 端推荐工厂：自动初始化持久化配置、持久化 CookieJar 与 DataStore 本地缓存。 */
+        /** Android 端推荐工厂：自动初始化持久化配置、持久化 CookieJar、DataStore 本地缓存与 SQLite FTS5 本地记忆库。 */
         fun create(context: Context, enableLogging: Boolean = false): MindNookRepositoryImpl {
             val appContext = context.applicationContext
             AppConfig.init(appContext)
@@ -478,6 +610,8 @@ class MindNookRepositoryImpl(
             return MindNookRepositoryImpl(
                 networkClient = client,
                 localCache = DataStoreLocalDataCache.create(appContext),
+                memoryStore = LocalMemoryDatabase(appContext),
+                localSourceCache = LocalSourceCache.create(appContext),
             )
         }
     }

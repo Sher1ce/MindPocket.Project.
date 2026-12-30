@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.rememberScrollState
@@ -32,7 +33,10 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.listSaver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -51,12 +55,15 @@ import cn.mindnook.mobile.ui.components.mindNookContentTransition
 import cn.mindnook.mobile.ui.components.mnPressScale
 import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.theme.MindNookTheme
-import cn.mindnook.mobile.ui.theme.mindNookCanvasBackground
+import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
 import kotlinx.coroutines.launch
 
 /**
  * 4 步冷启动建档页（书院纸墨 × 矿物四色）：
  * Step 1 年级与专业 → Step 2 主修学科与英语阶段 → Step 3 学习目标 → Step 4 基础水平、时间预算与讲解偏好。
+ * - 使用 [rememberSaveable] 保持旋转/重建不丢失已选学科、目标与输入；
+ * - 补齐 [imePadding]，避免软键盘遮挡专业输入与底部操作栏；
+ * - 圆角收敛至 `10.dp / 16.dp`。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -69,15 +76,22 @@ fun OnboardingScreen(
     val colors = MindNookTheme.colors
     val scope = rememberCoroutineScope()
 
-    var step by remember { mutableIntStateOf(1) }
-    var grade by remember { mutableStateOf("大一上") }
-    var major by remember { mutableStateOf("计算机科学与技术") }
-    val selectedSubjects = remember { mutableStateListOf("高等数学", "大学英语") }
-    var englishStage by remember { mutableStateOf(EnglishStage.CET6) }
-    var goalType by remember { mutableStateOf(OnboardingGoalType.FINAL_SPRINT) }
-    var baseline by remember { mutableStateOf(BaselineLevel.INTERMEDIATE) }
-    var dailyBudget by remember { mutableIntStateOf(45) }
-    var teachingPref by remember { mutableStateOf(TeachingPreference.EXAMPLES_FIRST) }
+    var step by rememberSaveable { mutableIntStateOf(1) }
+    var grade by rememberSaveable { mutableStateOf("大一上") }
+    var major by rememberSaveable { mutableStateOf("计算机科学与技术") }
+    val selectedSubjects = rememberSaveable(
+        saver = listSaver(
+            save = { it.toList() },
+            restore = { it.toMutableStateList() },
+        ),
+    ) {
+        mutableStateListOf("高等数学", "大学英语")
+    }
+    var englishStage by rememberSaveable { mutableStateOf(EnglishStage.CET6) }
+    var goalType by rememberSaveable { mutableStateOf(OnboardingGoalType.FINAL_SPRINT) }
+    var baseline by rememberSaveable { mutableStateOf(BaselineLevel.INTERMEDIATE) }
+    var dailyBudget by rememberSaveable { mutableIntStateOf(45) }
+    var teachingPref by rememberSaveable { mutableStateOf(TeachingPreference.EXAMPLES_FIRST) }
     var isSubmitting by remember { mutableStateOf(false) }
     var errorText by remember { mutableStateOf<String?>(null) }
 
@@ -87,8 +101,8 @@ fun OnboardingScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .mindNookCanvasBackground()
             .systemBarsPadding()
+            .imePadding()
             .padding(20.dp),
     ) {
         // 顶部品牌徽记与建档进度
@@ -106,13 +120,15 @@ fun OnboardingScreen(
                 MindNookBrandMark(size = 42.dp)
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "MindNook",
+                        text = "MindPocket",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                     )
                     Text(
                         text = "30 秒学习建档（$step/4）",
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontFeatureSettings = TABULAR_NUMBERS,
+                        ),
                         color = colors.textSecondary,
                     )
                 }
@@ -129,7 +145,7 @@ fun OnboardingScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
+                .clip(RoundedCornerShape(10.dp)),
         )
         Spacer(Modifier.height(20.dp))
 
@@ -171,7 +187,7 @@ fun OnboardingScreen(
                             onValueChange = { major = it },
                             label = { Text("所在专业") },
                             singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .mnStaggerEnter(2),
@@ -297,7 +313,7 @@ fun OnboardingScreen(
                 }
 
                 errorText?.let { err ->
-                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = colors.alert)
+                    Text(text = err, style = MaterialTheme.typography.bodySmall, color = colors.alertInk)
                 }
             }
         }
@@ -311,7 +327,7 @@ fun OnboardingScreen(
                 OutlinedButton(
                     onClick = { step -= 1 },
                     border = BorderStroke(1.dp, colors.border),
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("上一步", color = colors.textPrimary)
@@ -359,7 +375,7 @@ fun OnboardingScreen(
                     containerColor = colors.primary,
                     contentColor = colors.onPrimary,
                 ),
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
                 Text(
@@ -408,12 +424,12 @@ private fun OptionRowCard(
 ) {
     val colors = MindNookTheme.colors
     Surface(
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         color = if (selected) colors.primarySoft else colors.card,
         border = BorderStroke(if (selected) 1.5.dp else 1.dp, if (selected) colors.primary else colors.border),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(16.dp))
             .mnPressScale(onClick = onClick),
     ) {
         Text(

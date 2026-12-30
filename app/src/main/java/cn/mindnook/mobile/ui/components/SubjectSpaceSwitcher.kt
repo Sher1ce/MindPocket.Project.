@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -18,9 +19,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -93,7 +94,7 @@ fun SubjectSpaceSwitcher(
                 overflow = TextOverflow.Ellipsis,
             )
             Icon(
-                imageVector = Icons.Outlined.KeyboardArrowDown,
+                imageVector = Icons.Rounded.KeyboardArrowDown,
                 contentDescription = "切换学科空间",
                 tint = colors.primary,
                 modifier = Modifier.size(18.dp),
@@ -143,6 +144,7 @@ private fun SubjectSpacePickerSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
@@ -201,7 +203,7 @@ private fun SubjectSpacePickerSheet(
                         }
                         if (selected) {
                             Icon(
-                                imageVector = Icons.Outlined.Check,
+                                imageVector = Icons.Rounded.Check,
                                 contentDescription = "当前空间",
                                 tint = colors.primary,
                                 modifier = Modifier.size(20.dp),
@@ -228,7 +230,7 @@ private fun SubjectSpacePickerSheet(
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         Icon(
-                            imageVector = Icons.Outlined.Add,
+                            imageVector = Icons.Rounded.Add,
                             contentDescription = null,
                             tint = colors.primary,
                             modifier = Modifier.size(18.dp),

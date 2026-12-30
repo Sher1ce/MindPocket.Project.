@@ -106,9 +106,9 @@ private val COACH_STEPS = listOf(
     ),
     CoachStepSpec(
         stepIndexLabel = "02 / 03",
-        badgeText = "AI 反向教学",
-        title = "今天你当老师",
-        body = "能听懂不等于讲明白。给「疑惑的 AI 学生」讲 30 秒核心原理，AI 会用边界反例当场追问，立刻揪出似懂非懂的知识盲区。",
+        badgeText = "讲给我听",
+        title = "讲得通，才算真会",
+        body = "能听懂不等于讲明白。用自己的话讲一遍，我来追问。讲得通，才算真会。",
         icon = Icons.Rounded.RecordVoiceOver,
     ),
     CoachStepSpec(
@@ -208,7 +208,7 @@ fun FirstRunCoachDialog(
                         modifier = Modifier
                             .clip(RoundedCornerShape(10.dp))
                             .mnPressScale(pressedScale = 0.94f, onClick = onDismiss)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
                     )
                 }
 
@@ -362,7 +362,7 @@ fun FirstRunCoachDialog(
                                 )
                                 Spacer(Modifier.size(6.dp))
                                 Text(
-                                    text = "开始体验反向教学",
+                                    text = "试试「讲给我听」",
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 1,
                                     softWrap = false,
@@ -483,7 +483,7 @@ private fun CoachReverseTeachingPreview() {
                     shape = RoundedCornerShape(8.dp),
                 ) {
                     Text(
-                        text = "AI 学生",
+                        text = "追问",
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.amberInk,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),

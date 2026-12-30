@@ -20,12 +20,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
-import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Lock
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
-import androidx.compose.material.icons.outlined.WifiFind
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.WifiFind
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,10 +41,12 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -56,6 +61,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.data.AppConfig
 import cn.mindnook.mobile.data.ConnectionMode
+import cn.mindnook.mobile.data.memory.LocalMemoryEngine
+import cn.mindnook.mobile.data.memory.MemoryEntry
+import cn.mindnook.mobile.data.memory.MemoryKind
+import cn.mindnook.mobile.data.memory.MemoryScope
+import cn.mindnook.mobile.data.memory.MemorySource
+import cn.mindnook.mobile.data.memory.MemoryTier
 import cn.mindnook.mobile.data.network.DataResult
 import cn.mindnook.mobile.data.network.DirectLlmClient
 import cn.mindnook.mobile.data.network.DirectLlmConfig
@@ -64,8 +75,14 @@ import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.mindNookContentTransition
 import cn.mindnook.mobile.ui.components.mnPressScale
+import cn.mindnook.mobile.ui.components.rememberMindNookHaptics
+import cn.mindnook.mobile.ui.state.SubjectSpace
+import cn.mindnook.mobile.ui.theme.MindNookRadius
 import cn.mindnook.mobile.ui.theme.MindNookTheme
+import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 private data class ConnectionProbeResult(
     val ok: Boolean,
@@ -110,6 +127,7 @@ fun ProfileDevSettingsCard(
     onConfigOrScenarioChanged: () -> Unit,
     onReloadProfile: () -> Unit,
     initialExpandMockDebug: Boolean = false,
+    onShowToast: ((String) -> Unit)? = null,
 ) {
     val colors = MindNookTheme.colors
     val scope = rememberCoroutineScope()
@@ -133,6 +151,7 @@ fun ProfileDevSettingsCard(
     // 离线演示调试子区状态
     var showMockDebug by remember(initialExpandMockDebug) { mutableStateOf(initialExpandMockDebug) }
     var currentMockScenario by remember { mutableStateOf(AppConfig.mockScenario) }
+    var mockVaultNotice by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -191,6 +210,18 @@ fun ProfileDevSettingsCard(
 
                             HairlineDivider()
 
+                            // 演示记忆仓一键预装 / 清空（严格隔离在 ConnectionMode.MOCK）
+                            MockDemoMemoryActionPanel(
+                                repository = repository,
+                                inlineStatusMessage = mockVaultNotice,
+                                onFeedback = { msg ->
+                                    mockVaultNotice = msg
+                                    onShowToast?.invoke(msg)
+                                },
+                            )
+
+                            HairlineDivider()
+
                             // 可折叠「演示场景调试」子区
                             Row(
                                 modifier = Modifier
@@ -208,9 +239,9 @@ fun ProfileDevSettingsCard(
                                 )
                                 Icon(
                                     imageVector = if (showMockDebug) {
-                                        Icons.Outlined.KeyboardArrowUp
+                                        Icons.Rounded.KeyboardArrowUp
                                     } else {
-                                        Icons.Outlined.KeyboardArrowDown
+                                        Icons.Rounded.KeyboardArrowDown
                                     },
                                     contentDescription = if (showMockDebug) "收起演示场景调试" else "展开演示场景调试",
                                     tint = colors.textSecondary,
@@ -370,9 +401,9 @@ fun ProfileDevSettingsCard(
                                         IconButton(onClick = { showApiKey = !showApiKey }) {
                                             Icon(
                                                 imageVector = if (showApiKey) {
-                                                    Icons.Outlined.VisibilityOff
+                                                    Icons.Rounded.VisibilityOff
                                                 } else {
-                                                    Icons.Outlined.Visibility
+                                                    Icons.Rounded.Visibility
                                                 },
                                                 contentDescription = if (showApiKey) "隐藏 API Key" else "显示 API Key",
                                                 tint = colors.textSecondary,
@@ -436,7 +467,7 @@ fun ProfileDevSettingsCard(
                                         Text("测试中…", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Outlined.WifiFind,
+                                            imageVector = Icons.Rounded.WifiFind,
                                             contentDescription = null,
                                             tint = colors.primary,
                                             modifier = Modifier.size(16.dp),
@@ -492,7 +523,7 @@ fun ProfileDevSettingsCard(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Lock,
+                                    imageVector = Icons.Rounded.Lock,
                                     contentDescription = null,
                                     tint = colors.textSecondary,
                                     modifier = Modifier.size(14.dp),
@@ -621,7 +652,7 @@ fun ProfileDevSettingsCard(
                                         Text("探测中…", style = MaterialTheme.typography.labelLarge, color = colors.primary)
                                     } else {
                                         Icon(
-                                            imageVector = Icons.Outlined.WifiFind,
+                                            imageVector = Icons.Rounded.WifiFind,
                                             contentDescription = null,
                                             tint = colors.primary,
                                             modifier = Modifier.size(16.dp),
@@ -712,7 +743,7 @@ private fun ConnectionModeSegmentedCapsule(
     val items = listOf(
         ConnectionMode.MOCK to "离线演示",
         ConnectionMode.DIRECT_LLM to "直连模型",
-        ConnectionMode.BACKEND to "MindNook 后端",
+        ConnectionMode.BACKEND to "配套后端",
     )
 
     Surface(
@@ -797,6 +828,308 @@ private fun ProbeStatusBanner(
             style = MaterialTheme.typography.bodySmall,
             color = fg,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+        )
+    }
+}
+
+/**
+ * 离线演示记忆仓操作工具：严格限定在 [ConnectionMode.MOCK] 命名空间内读写与清空，
+ * 绝不触碰 [ConnectionMode.DIRECT_LLM] 或 [ConnectionMode.BACKEND] 数据仓。
+ */
+internal object MockDemoMemoryVault {
+    const val ISOLATION_HINT = "仅影响离线演示数据，不会改动直连或后端账号记录。"
+
+    /**
+     * 向 [ConnectionMode.MOCK] 预装 4 条干净的高质量学习记忆：
+     * 2 条偏好、1 条易错误区、1 条待复测薄弱点（幂等覆盖，不重复膨胀）。
+     */
+    fun seedDemoMemories(repository: MindNookRepository): Int {
+        val now = System.currentTimeMillis()
+        val samples = listOf(
+            MemoryEntry(
+                id = "mock_demo_pref_intuition",
+                profileMode = ConnectionMode.MOCK,
+                scope = MemoryScope.GLOBAL,
+                subjectId = null,
+                slotKey = "pref:explanation_style",
+                tier = MemoryTier.CORE,
+                kind = MemoryKind.PREFERENCE,
+                content = "讲解新概念时更喜欢先看直觉类比与反例，再展开严谨公式推导。",
+                source = MemorySource.USER_MANUAL,
+                pinned = true,
+                archived = false,
+                createdAt = now - 3_600_000L,
+                updatedAt = now - 3_600_000L,
+            ),
+            MemoryEntry(
+                id = "mock_demo_pref_pace",
+                profileMode = ConnectionMode.MOCK,
+                scope = MemoryScope.GLOBAL,
+                subjectId = null,
+                slotKey = "pref:review_pace",
+                tier = MemoryTier.CORE,
+                kind = MemoryKind.PREFERENCE,
+                content = "错题复盘偏好分步追问：先给最小提示让我自己想，不直接亮出完整答案。",
+                source = MemorySource.CHAT,
+                pinned = false,
+                archived = false,
+                createdAt = now - 2_400_000L,
+                updatedAt = now - 2_400_000L,
+            ),
+            MemoryEntry(
+                id = "mock_demo_misconception_lhopital",
+                profileMode = ConnectionMode.MOCK,
+                scope = MemoryScope.KNOWLEDGE_POINT,
+                scopeId = "lhopital_conditions",
+                subjectId = SubjectSpace.ID_MATH,
+                slotKey = "misconception:lhopital_conditions",
+                tier = MemoryTier.SUBJECT,
+                kind = MemoryKind.MISCONCEPTION,
+                content = "「洛必达法则」易错误区：求导后比值极限震荡不存在，不代表原极限不存在，应退回拆项或等价变形。",
+                source = MemorySource.REVERSE_TEACHING,
+                pinned = false,
+                archived = false,
+                createdAt = now - 1_200_000L,
+                updatedAt = now - 1_200_000L,
+            ),
+            MemoryEntry(
+                id = "mock_demo_weak_binary_search",
+                profileMode = ConnectionMode.MOCK,
+                scope = MemoryScope.KNOWLEDGE_POINT,
+                scopeId = "binary_search_bounds",
+                subjectId = SubjectSpace.ID_CPP,
+                slotKey = LocalMemoryEngine.weakPointSlotKey("binary_search_bounds"),
+                tier = MemoryTier.SUBJECT,
+                kind = MemoryKind.WEAK_POINT,
+                content = "「二分查找边界条件」薄弱点：左闭右开与左闭右闭混用时，容易在循环条件和 right 更新处漏掉边界元素。",
+                source = MemorySource.DAILY_RETEST,
+                pinned = false,
+                archived = false,
+                createdAt = now,
+                updatedAt = now,
+            ),
+        )
+        samples.forEach { entry ->
+            repository.upsertLocalMemory(entry = entry)
+        }
+        return samples.size
+    }
+
+    /** 仅清空 [ConnectionMode.MOCK] 命名空间下的本地记忆。 */
+    fun clearDemoMemories(repository: MindNookRepository) {
+        repository.localMemoryEngine.clearProfile(ConnectionMode.MOCK)
+    }
+}
+
+/**
+ * 离线演示记忆仓快捷操作区（克制双按钮 + 明确隔离小字 + 清空前确认弹窗）：
+ * 复用于「我的 -> 设置 -> 演示模式」下方与「连接与模型 -> 离线演示」面板。
+ */
+@Composable
+internal fun MockDemoMemoryActionPanel(
+    repository: MindNookRepository,
+    onFeedback: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    inlineStatusMessage: String? = null,
+) {
+    val colors = MindNookTheme.colors
+    val scope = rememberCoroutineScope()
+    val haptics = rememberMindNookHaptics()
+    val memoryVersion by repository.localMemoryEngine.version.collectAsState()
+
+    var isBusy by remember { mutableStateOf(false) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+
+    val mockMemoryCount by produceState(
+        initialValue = 0,
+        key1 = memoryVersion,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                repository.localMemoryEngine.list(profileMode = ConnectionMode.MOCK).size
+            }.getOrDefault(0)
+        }
+    }
+
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "演示记忆仓",
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textSecondary,
+            )
+            Surface(
+                color = colors.subtle,
+                shape = MindNookRadius.ChipShape,
+                border = BorderStroke(1.dp, colors.border),
+            ) {
+                Text(
+                    text = "离线演示 · $mockMemoryCount 条",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFeatureSettings = TABULAR_NUMBERS,
+                    ),
+                    color = colors.textSecondary,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            OutlinedButton(
+                onClick = {
+                    if (isBusy) return@OutlinedButton
+                    isBusy = true
+                    haptics.confirm()
+                    scope.launch {
+                        val result = withContext(Dispatchers.IO) {
+                            runCatching { MockDemoMemoryVault.seedDemoMemories(repository) }
+                        }
+                        isBusy = false
+                        result.fold(
+                            onSuccess = { count ->
+                                onFeedback("已预装 $count 条演示记忆（2 偏好 · 1 误区 · 1 薄弱点）")
+                            },
+                            onFailure = { err ->
+                                onFeedback("预装失败：${err.message ?: "请稍后重试"}")
+                            },
+                        )
+                    }
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.primarySoft,
+                    contentColor = colors.primary,
+                ),
+                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.28f)),
+                shape = MindNookRadius.ControlShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = null,
+                    tint = colors.primary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.size(5.dp))
+                Text(
+                    text = "预装演示记忆",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            OutlinedButton(
+                onClick = {
+                    if (isBusy) return@OutlinedButton
+                    haptics.selection()
+                    showClearConfirm = true
+                },
+                enabled = !isBusy,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = colors.card,
+                    contentColor = colors.alertInk,
+                ),
+                border = BorderStroke(1.dp, colors.border),
+                shape = MindNookRadius.ControlShape,
+                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                modifier = Modifier.weight(1f),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = colors.alertInk,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(Modifier.size(5.dp))
+                Text(
+                    text = "清空演示记忆",
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Medium),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+
+        inlineStatusMessage?.let { note ->
+            Text(
+                text = "✓ $note",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.growth,
+            )
+        }
+
+        Text(
+            text = MockDemoMemoryVault.ISOLATION_HINT,
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textSecondary,
+        )
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = colors.card,
+            titleContentColor = colors.textPrimary,
+            textContentColor = colors.textSecondary,
+            shape = MindNookRadius.CardShape,
+            title = {
+                Text(
+                    text = "清空演示记忆？",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+            },
+            text = {
+                Text(
+                    text = "将仅清空离线演示模式下的本地学习记忆。${MockDemoMemoryVault.ISOLATION_HINT}",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("取消", color = colors.textSecondary)
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        isBusy = true
+                        haptics.warning()
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                runCatching { MockDemoMemoryVault.clearDemoMemories(repository) }
+                            }
+                            isBusy = false
+                            result.fold(
+                                onSuccess = {
+                                    onFeedback("已清空离线演示记忆，直连与后端记录未受影响")
+                                },
+                                onFailure = { err ->
+                                    onFeedback("清空失败：${err.message ?: "请稍后重试"}")
+                                },
+                            )
+                        }
+                    },
+                ) {
+                    Text(
+                        text = "确认清空",
+                        color = colors.alertInk,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            },
         )
     }
 }

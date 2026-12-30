@@ -1,7 +1,9 @@
 package cn.mindnook.mobile.ui.screens.profile
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,14 +17,17 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Functions
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Translate
@@ -53,7 +58,6 @@ import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.MasteryStatusPill
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.screens.lesson.LessonCatalogData
 import cn.mindnook.mobile.ui.screens.notebook.ReverseTeachingSessionStore
 import cn.mindnook.mobile.ui.screens.notebook.ReverseTeachingSheet
@@ -74,10 +78,10 @@ private data class NotebookReportEntry(
 )
 
 /**
- * 「MindNook 学习报告」底栏（书院纸墨 × 矿物四色）：
- * - 严格基于真实六维认知雷达（证据不足标「待验证」）、六档掌握分布条图与「防假性掌握」三栏对比卡生成；
- * - 内置直达「AI 反向教学 · 今天你当老师」验证入口，完成后实时刷新报告证据；
- * - 点击任意学科卡片可直达对应笔记本继续巩固。
+ * 「这周的学习」报告底栏（去路演味，专注真实学习证据）：
+ * - 默认仅展示真实学习数据：六维认知雷达、六档掌握分布、反向教学验证入口与各科笔记本进展；
+ * - 方法论与「防假性掌握」三栏对比卡默认收进「怎么算的？」轻折叠块；
+ * - 仅当用户在「我的 → 设置」开启「演示模式」后，才在顶部直接展示路演专用的三栏对比卡。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -86,11 +90,13 @@ fun StudyReportSheet(
     archives: List<SubjectArchiveGroup>,
     onOpenNotebook: (notebookId: String, initialTab: Int) -> Unit,
     onDismiss: () -> Unit,
+    demoModeEnabled: Boolean = false,
 ) {
     val colors = MindNookTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val reverseRecords by ReverseTeachingSessionStore.records.collectAsState()
     var showReverseTeachingSheet by remember { mutableStateOf(false) }
+    var methodologyExpanded by remember { mutableStateOf(false) }
 
     val entries = remember(localProfile, archives) {
         buildNotebookReportEntries(localProfile, archives)
@@ -109,9 +115,9 @@ fun StudyReportSheet(
                 .fillMaxHeight(0.92f)
                 .navigationBarsPadding(),
         ) {
-            // 顶部松烟黛青学习报告头
+            // 顶部清爽标题头：「这周的学习」
             Surface(
-                shape = RoundedCornerShape(22.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
@@ -124,7 +130,7 @@ fun StudyReportSheet(
                                 listOf(colors.reportBannerStart, colors.reportBannerEnd),
                             ),
                         )
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
+                        .padding(horizontal = 18.dp, vertical = 16.dp),
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -133,22 +139,22 @@ fun StudyReportSheet(
                     ) {
                         Column(
                             modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
                         ) {
                             Text(
-                                text = "MindNook 学习报告",
+                                text = "这周的学习",
                                 style = MaterialTheme.typography.titleLarge,
                                 color = colors.reportBannerTitle,
                             )
                             Text(
-                                text = "让每一次学会，都有证据 · 多维认知追踪与防假性掌握",
+                                text = "根据你最近的真实作答、闪卡回忆与复测整理",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.reportBannerSubtitle,
                             )
                         }
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
+                                .size(38.dp)
                                 .clip(CircleShape)
                                 .background(colors.reportBannerTitle.copy(alpha = 0.14f)),
                             contentAlignment = Alignment.Center,
@@ -157,7 +163,7 @@ fun StudyReportSheet(
                                 imageVector = Icons.Rounded.AutoGraph,
                                 contentDescription = null,
                                 tint = colors.reportBannerTitle,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
@@ -173,13 +179,21 @@ fun StudyReportSheet(
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 32.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
+                // 演示模式开启时，在顶部展示路演专用的「小明 / 小红 / 小李」防假性掌握三栏对比卡
+                if (demoModeEnabled) {
+                    item(key = "demo_anti_false_mastery") {
+                        AntiFalseMasteryCard(
+                            onOpenReverseTeaching = { showReverseTeachingSheet = true },
+                        )
+                    }
+                }
+
                 // 1. 六维认知雷达图（纯 Compose Canvas，证据不足标「待验证」）
                 item(key = "cognitive_radar") {
                     CognitiveRadarCard(
                         localProfile = localProfile,
                         archives = archives,
                         reverseRecords = reverseRecords,
-                        modifier = Modifier.mnStaggerEnter(0),
                     )
                 }
 
@@ -188,28 +202,18 @@ fun StudyReportSheet(
                     SixTierMasteryDistributionCard(
                         localProfile = localProfile,
                         reverseRecords = reverseRecords,
-                        modifier = Modifier.mnStaggerEnter(1),
                     )
                 }
 
-                // 3. 「防假性掌握」三栏对比卡（小明 / 小红 / 小李）
-                item(key = "anti_false_mastery") {
-                    AntiFalseMasteryCard(
-                        onOpenReverseTeaching = { showReverseTeachingSheet = true },
-                        modifier = Modifier.mnStaggerEnter(2),
-                    )
-                }
-
-                // 4. 轻量直达入口：「AI 反向教学 · 今天你当老师」
+                // 3. 轻量直达入口：「AI 反向教学 · 今天你当老师」
                 item(key = "reverse_teaching_entry") {
                     ReportReverseTeachingEntryCard(
                         completedCount = reverseRecords.size,
                         onClick = { showReverseTeachingSheet = true },
-                        modifier = Modifier.mnStaggerEnter(3),
                     )
                 }
 
-                // 5. 各科笔记本学习证据与建议
+                // 4. 各科笔记本学习证据与建议
                 item(key = "subject_section_header") {
                     Row(
                         modifier = Modifier
@@ -219,7 +223,7 @@ fun StudyReportSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "各科笔记本掌握证据",
+                            text = "各科进展",
                             style = MaterialTheme.typography.titleSmall,
                             color = colors.textPrimary,
                         )
@@ -233,14 +237,23 @@ fun StudyReportSheet(
                     }
                 }
 
-                itemsIndexed(entries, key = { _, it -> it.notebook.id }) { idx, entry ->
+                items(entries, key = { it.notebook.id }) { entry ->
                     NotebookReportCard(
                         entry = entry,
                         onOpen = {
                             onDismiss()
                             onOpenNotebook(entry.notebook.id, 2)
                         },
-                        modifier = Modifier.mnStaggerEnter(4 + idx),
+                    )
+                }
+
+                // 5. 「怎么算的？」轻折叠块（方法论说明 + 非演示模式下的防假性掌握对比示例）
+                item(key = "how_calculated_accordion") {
+                    HowCalculatedAccordionCard(
+                        expanded = methodologyExpanded,
+                        includeExampleCard = !demoModeEnabled,
+                        onToggle = { methodologyExpanded = !methodologyExpanded },
+                        onOpenReverseTeaching = { showReverseTeachingSheet = true },
                     )
                 }
             }
@@ -255,6 +268,94 @@ fun StudyReportSheet(
 }
 
 @Composable
+private fun HowCalculatedAccordionCard(
+    expanded: Boolean,
+    includeExampleCard: Boolean,
+    onToggle: () -> Unit,
+    onOpenReverseTeaching: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MindNookTheme.colors
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Surface(
+            color = colors.card,
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.border),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onToggle)
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.HelpOutline,
+                            contentDescription = null,
+                            tint = colors.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = "怎么算的？",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colors.textPrimary,
+                        )
+                    }
+                    Icon(
+                        imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                        contentDescription = if (expanded) "收起说明" else "展开说明",
+                        tint = colors.textSecondary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+
+                AnimatedVisibility(visible = expanded) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        HairlineDivider()
+                        Text(
+                            text = "• 只看真实表现：独立完成自测、闪卡回忆与反向教学才会提升掌握档位，看提示或秒选猜对不会虚高评级。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textBody,
+                        )
+                        Text(
+                            text = "• 绝不编造分数：还没有足够练习记录的维度会明确标为「待验证」，等你做完对应练习就会自动点亮。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textBody,
+                        )
+                        Text(
+                            text = "• 六档掌握阶梯：从 Lv.0 未接触、Lv.1 见过、Lv.2 能跟做、Lv.3 能独立做、Lv.4 熟练稳定到 Lv.5 能讲明白。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = expanded && includeExampleCard) {
+            AntiFalseMasteryCard(
+                onOpenReverseTeaching = onOpenReverseTeaching,
+            )
+        }
+    }
+}
+
+@Composable
 private fun ReportReverseTeachingEntryCard(
     completedCount: Int,
     onClick: () -> Unit,
@@ -263,11 +364,11 @@ private fun ReportReverseTeachingEntryCard(
     val colors = MindNookTheme.colors
     Surface(
         color = colors.card,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, colors.amber.copy(alpha = 0.28f)),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, colors.amberInk.copy(alpha = 0.28f)),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(16.dp))
             .mnPressScale(onClick = onClick),
     ) {
         Row(
@@ -280,7 +381,7 @@ private fun ReportReverseTeachingEntryCard(
             Box(
                 modifier = Modifier
                     .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(colors.amberSoft),
                 contentAlignment = Alignment.Center,
             ) {
@@ -300,7 +401,7 @@ private fun ReportReverseTeachingEntryCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "AI 反向教学 · 今天你当老师",
+                        text = "今天你当老师",
                         style = MaterialTheme.typography.titleSmall,
                         color = colors.textPrimary,
                     )
@@ -313,7 +414,7 @@ private fun ReportReverseTeachingEntryCard(
                     }
                 }
                 Text(
-                    text = "用费曼讲授经住反例追问，实时点亮「知识表达」与 Lv.5 证据",
+                    text = "试着把刚学的概念讲清楚，经住追问即可点亮 Lv.5 能讲明白",
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
                 )
@@ -340,15 +441,15 @@ private fun NotebookReportCard(
 
     Surface(
         color = colors.card,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(16.dp),
         border = BorderStroke(1.dp, colors.border),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(16.dp))
             .mnPressScale(onClick = onOpen),
     ) {
         Column(
-            modifier = Modifier.padding(18.dp),
+            modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
@@ -359,7 +460,7 @@ private fun NotebookReportCard(
                 Box(
                     modifier = Modifier
                         .size(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .clip(RoundedCornerShape(10.dp))
                         .background(accentSoft),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -391,7 +492,6 @@ private fun NotebookReportCard(
                 MasteryStatusPill(status = entry.mastery)
             }
 
-            // 6 档真实离散阶梯条（每格代表 1 档，不虚构百分比）
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

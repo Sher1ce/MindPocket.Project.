@@ -1,5 +1,11 @@
 package cn.mindnook.mobile.ui.screens.notebook
 
+import android.content.ContentResolver
+import android.net.Uri
+import android.provider.OpenableColumns
+import android.text.format.Formatter
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,42 +16,57 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CameraAlt
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.UploadFile
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.mindnook.mobile.data.repository.MindNookRepository
+import cn.mindnook.mobile.data.source.LocalSourceCache
+import cn.mindnook.mobile.data.source.LocalSourceEntry
+import cn.mindnook.mobile.ui.components.LocalMindNookToast
 import cn.mindnook.mobile.ui.components.MineralPill
+import cn.mindnook.mobile.ui.components.ToastTone
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.NotebookSourceItem
 import cn.mindnook.mobile.ui.state.SubjectSpace
+import cn.mindnook.mobile.ui.theme.MindNookRadius
 import cn.mindnook.mobile.ui.theme.MindNookTheme
 import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
+import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 笔记本工作台 · 页签 1「来源（Sources）」：
@@ -61,6 +82,7 @@ fun NotebookSourcesTab(
     onUploadPdf: () -> Unit,
     onCameraUpload: () -> Unit,
     modifier: Modifier = Modifier,
+    repository: MindNookRepository? = null,
 ) {
     val colors = MindNookTheme.colors
     val checkedCount = sources.count { it.checked }
@@ -73,6 +95,62 @@ fun NotebookSourcesTab(
     )
     var showQualitySheet by remember(notebook.id) { mutableStateOf(false) }
 
+    val context = LocalContext.current
+    val toast = LocalMindNookToast.current
+    val scope = rememberCoroutineScope()
+    val cache = remember(repository, context) {
+        repository?.localSourceCache ?: LocalSourceCache.create(context)
+    }
+    var local by remember(cache, notebook.id) { mutableStateOf(emptyList<LocalSourceEntry>()) }
+    var busy by remember(cache, notebook.id) { mutableStateOf(false) }
+    var revision by remember(cache, notebook.id) { mutableStateOf(0) }
+    LaunchedEffect(cache, notebook.id, revision) {
+        try {
+            local = cache.listSources(notebook.id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            toast.show("无法读取本地资料", tone = ToastTone.Error)
+        }
+    }
+
+    fun updateCache(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                action()
+                revision++
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: SourceTooLarge) {
+                toast.show("文件超过 10 MB，请选择较小的文件", tone = ToastTone.Error)
+            } catch (_: Exception) {
+                toast.show("本地资料操作失败，请检查文件和存储空间", tone = ToastTone.Error)
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) updateCache {
+            val result = withContext(Dispatchers.IO) {
+                val resolver = context.contentResolver
+                val mime = resolver.getType(uri).orEmpty()
+                val name = resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                    ?.use { if (it.moveToFirst()) it.getString(0) else null } ?: "本地资料"
+                cache.saveOrReuse(resolver.readBoundedSource(uri), name, mime, subjectId = notebook.id)
+            }
+            when {
+                result.isReused -> toast.show("检测到相同文件，已复用本地缓存", tone = ToastTone.Info)
+                result.entry.cachedTextPath == null ->
+                    toast.show("已原样缓存源文件，可配合后端/OCR 解析", tone = ToastTone.Info)
+                else -> toast.show("已缓存源文件和可检索正文", tone = ToastTone.Success)
+            }
+        }
+    }
+
     LazyColumn(
         modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 32.dp),
@@ -82,7 +160,7 @@ fun NotebookSourcesTab(
         item {
             Surface(
                 color = colors.card,
-                shape = RoundedCornerShape(22.dp),
+                shape = MindNookRadius.CardShape,
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -106,7 +184,7 @@ fun NotebookSourcesTab(
                                 containerColor = colors.primary,
                                 contentColor = colors.onPrimary,
                             ),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = MindNookRadius.ControlShape,
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -128,7 +206,7 @@ fun NotebookSourcesTab(
                                 contentColor = colors.primary,
                             ),
                             elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp),
-                            shape = RoundedCornerShape(14.dp),
+                            shape = MindNookRadius.ControlShape,
                             contentPadding = PaddingValues(horizontal = 14.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -144,11 +222,63 @@ fun NotebookSourcesTab(
                             )
                         }
                     }
+                    Button(
+                        onClick = {
+                            picker.launch(arrayOf("text/plain", "text/markdown", "application/pdf", "text/csv", "application/json"))
+                        },
+                        enabled = !busy,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.primarySoft, contentColor = colors.primary),
+                        shape = MindNookRadius.ControlShape,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                    ) {
+                        Text(if (busy) "正在处理…" else "导入本地文件 · 最大 10 MB")
+                    }
                 }
             }
         }
 
-        // 勾选范围统计 + AI 质检徽章 + 全选/取消快捷栏
+        if (local.isNotEmpty()) {
+            item {
+                Text("本地缓存 · 仅保存在此设备", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+            }
+            items(local, key = { "local-${it.sha256}" }) { entry ->
+                Surface(
+                    color = colors.card,
+                    shape = MindNookRadius.CardShape,
+                    border = BorderStroke(1.dp, colors.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(entry.originalName, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
+                            val status = if (entry.cachedTextPath == null) "仅原件" else "正文可检索"
+                            Text("已缓存 · $status · ${Formatter.formatFileSize(context, entry.sizeBytes)}",
+                                style = MaterialTheme.typography.bodySmall, color = colors.primary)
+                            Text("SHA-256  ${entry.sha256.take(12)}…",
+                                style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
+                        }
+                        IconButton(
+                            enabled = !busy,
+                            modifier = Modifier.size(48.dp),
+                            onClick = {
+                                updateCache {
+                                    cache.deleteSource(entry.sha256, notebook.id)
+                                    toast.show("已从本笔记本移除本地缓存", tone = ToastTone.Info)
+                                }
+                            },
+                        ) {
+                            Icon(Icons.Rounded.Delete, contentDescription = "移除${entry.originalName}", tint = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        // 勾选范围统计 + 资料自检徽章 + 全选/取消快捷栏
         item {
             Row(
                 modifier = Modifier
@@ -185,20 +315,21 @@ fun NotebookSourcesTab(
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(MindNookRadius.ChipShape)
                                 .clickable { LocalLearningPrefs.setAllSourcesChecked(notebook.id, !allChecked) }
-                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                .heightIn(min = 44.dp)
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
                         )
                     }
                 }
             }
         }
 
-        if (sources.isEmpty()) {
+        if (sources.isEmpty() && local.isEmpty()) {
             item {
                 Surface(
                     color = colors.card,
-                    shape = RoundedCornerShape(22.dp),
+                    shape = MindNookRadius.CardShape,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Column(
@@ -222,11 +353,10 @@ fun NotebookSourcesTab(
                 }
             }
         } else {
-            itemsIndexed(sources, key = { _, it -> it.id }) { index, source ->
+            items(sources, key = { it.id }) { source ->
                 SourceSelectableCard(
                     source = source,
                     onToggle = { LocalLearningPrefs.toggleSourceChecked(source.id) },
-                    modifier = Modifier.mnStaggerEnter(index = index),
                 )
             }
         }
@@ -250,11 +380,11 @@ private fun SourceSelectableCard(
     val colors = MindNookTheme.colors
     Surface(
         color = colors.card,
-        shape = RoundedCornerShape(22.dp),
+        shape = MindNookRadius.CardShape,
         border = BorderStroke(1.dp, colors.border),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(MindNookRadius.CardShape)
             .mnPressScale(pressedScale = 0.98f, onClick = onToggle),
     ) {
         Row(
@@ -311,5 +441,23 @@ private fun SourceSelectableCard(
                 )
             }
         }
+    }
+}
+
+private class SourceTooLarge : Exception()
+
+private fun ContentResolver.readBoundedSource(uri: Uri): ByteArray {
+    require(uri.scheme == ContentResolver.SCHEME_CONTENT)
+    val limit = 10 * 1024 * 1024
+    return checkNotNull(openInputStream(uri)).use { input ->
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (true) {
+            val count = input.read(buffer, 0, minOf(buffer.size, limit - output.size() + 1))
+            if (count < 0) break
+            if (output.size() + count > limit) throw SourceTooLarge()
+            output.write(buffer, 0, count)
+        }
+        output.toByteArray()
     }
 }

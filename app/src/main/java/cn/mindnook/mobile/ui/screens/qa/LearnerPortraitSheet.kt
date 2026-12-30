@@ -18,16 +18,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Flag
@@ -62,6 +63,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.mindnook.mobile.data.AppConfig
+import cn.mindnook.mobile.data.memory.MemoryEntry
+import cn.mindnook.mobile.data.memory.MemoryKind
+import cn.mindnook.mobile.data.memory.MemoryScope
 import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.ProfileAdjustmentAction
 import cn.mindnook.mobile.model.ProfileAdjustmentCreatePayload
@@ -89,6 +94,14 @@ private data class DistilledPortraitSummary(
     val priorityWeaknessText: String,
     val promptDependencyText: String,
     val nextStepAction: String,
+    val linkedMemoryCount: Int = 0,
+)
+
+private val VALID_BACKEND_PROFILE_SCOPES = setOf(
+    MemoryScope.GLOBAL.wireValue,
+    MemoryScope.SUBJECT.wireValue,
+    MemoryScope.COURSE.wireValue,
+    MemoryScope.KNOWLEDGE_POINT.wireValue,
 )
 
 /**
@@ -107,7 +120,26 @@ fun LearnerPortraitSheet(
     val colors = MindNookTheme.colors
     val scope = rememberCoroutineScope()
     val savedState by LocalLearningPrefs.state.collectAsState()
+    val memoryVersion by repository.localMemoryEngine.version.collectAsState()
+    val runtimeConfig by AppConfig.configFlow.collectAsState()
     val activeSpace = savedState.activeSpace
+
+    val subjectMemories = remember(activeSpace.id, memoryVersion, runtimeConfig.connectionMode) {
+        repository.searchLocalMemories(
+            query = "",
+            subjectId = activeSpace.id,
+            includeArchived = false,
+            profileMode = runtimeConfig.connectionMode,
+        )
+    }
+    val globalMemories = remember(memoryVersion, runtimeConfig.connectionMode) {
+        repository.searchLocalMemories(
+            query = "",
+            subjectId = null,
+            includeArchived = false,
+            profileMode = runtimeConfig.connectionMode,
+        ).filter { it.subjectId == null }
+    }
 
     val goalPresets = listOf("期末冲刺", "考研备考", "考证通关", "日常稳步巩固")
     val stylePresets = listOf("先看例题再总结", "先讲原理再做题", "苏格拉底引导提问")
@@ -136,6 +168,8 @@ fun LearnerPortraitSheet(
         weakPoints.toList(),
         styles.toList(),
         difficulty,
+        subjectMemories,
+        globalMemories,
     ) {
         buildDistilledPortraitSummary(
             space = activeSpace,
@@ -143,6 +177,8 @@ fun LearnerPortraitSheet(
             weakPoints = weakPoints.toList(),
             styles = styles.toList(),
             difficulty = difficulty,
+            subjectMemories = subjectMemories,
+            globalMemories = globalMemories,
         )
     }
 
@@ -161,10 +197,17 @@ fun LearnerPortraitSheet(
     fun saveAndClose() {
         saveCurrentChanges()
         scope.launch {
+            val resolvedScopeId = activeSpace.backendSubjectId.trim().ifBlank { activeSpace.id.trim() }
+            val safeScope = if (resolvedScopeId.isNotEmpty()) {
+                MemoryScope.SUBJECT.wireValue
+            } else {
+                MemoryScope.GLOBAL.wireValue
+            }.takeIf { it in VALID_BACKEND_PROFILE_SCOPES } ?: MemoryScope.GLOBAL.wireValue
             repository.createProfileAdjustment(
                 ProfileAdjustmentCreatePayload(
                     action = ProfileAdjustmentAction.PREFER,
-                    scope = activeSpace.id,
+                    scope = safeScope,
+                    scopeId = if (safeScope == MemoryScope.SUBJECT.wireValue) resolvedScopeId else null,
                     field = "difficulty_level",
                     value = JsonPrimitive(difficulty),
                     reason = bioNote.ifBlank { "更新「${activeSpace.name}」专属画像与通用讲解偏好" },
@@ -184,6 +227,7 @@ fun LearnerPortraitSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
@@ -263,6 +307,15 @@ fun LearnerPortraitSheet(
                         color = colors.textPrimary,
                         fontWeight = FontWeight.SemiBold,
                     )
+                    if (summary.linkedMemoryCount > 0) {
+                        Text(
+                            text = "已联动本地学习记忆 ${summary.linkedMemoryCount} 条",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFeatureSettings = TABULAR_NUMBERS,
+                            ),
+                            color = colors.textSecondary,
+                        )
+                    }
                 }
             }
 
@@ -655,13 +708,31 @@ private fun buildDistilledPortraitSummary(
     weakPoints: List<String>,
     styles: List<String>,
     difficulty: Int,
+    subjectMemories: List<MemoryEntry> = emptyList(),
+    globalMemories: List<MemoryEntry> = emptyList(),
 ): DistilledPortraitSummary {
-    val primaryWeakness = weakPoints.firstOrNull()
-    val primaryGoal = goals.firstOrNull() ?: space.goal.ifBlank { "稳步提升" }
+    val allMemories = (subjectMemories + globalMemories).distinctBy { it.id }
+    val masteredMemory = subjectMemories.firstOrNull { it.kind == MemoryKind.MASTERED_FACT }
+    val weakMemory = subjectMemories.firstOrNull { it.kind == MemoryKind.WEAK_POINT }
+        ?: subjectMemories.firstOrNull { it.kind == MemoryKind.MISCONCEPTION }
+    val preferenceMemory = subjectMemories.firstOrNull { it.kind == MemoryKind.PREFERENCE }
+        ?: globalMemories.firstOrNull { it.kind == MemoryKind.PREFERENCE }
+    val goalMemory = subjectMemories.firstOrNull { it.kind == MemoryKind.GOAL }
+        ?: globalMemories.firstOrNull { it.kind == MemoryKind.GOAL }
+
+    val primaryWeakness = weakMemory?.content?.let(::compactMemorySnippet) ?: weakPoints.firstOrNull()
+    val primaryGoal = goalMemory?.content?.let(::compactMemorySnippet)
+        ?: goals.firstOrNull()
+        ?: space.goal.ifBlank { "稳步提升" }
     val prefersSocratic = styles.any { it.contains("引导") || it.contains("苏格拉底") }
-    val prefersExamples = styles.any { it.contains("例题") }
+    val prefersExamples = styles.any { it.contains("例题") } ||
+        preferenceMemory?.content?.contains("例") == true
 
     val headline = when {
+        weakMemory != null && masteredMemory != null ->
+            "已独立巩固核心点，优先突破「${compactMemorySnippet(weakMemory.content, 18)}」"
+        weakMemory != null ->
+            "本地记忆已定位薄弱点：优先攻克「${compactMemorySnippet(weakMemory.content, 18)}」"
         difficulty >= 4 && primaryWeakness != null ->
             "基础独立稳固，聚焦突破「$primaryWeakness」"
         difficulty <= 2 ->
@@ -676,7 +747,7 @@ private fun buildDistilledPortraitSummary(
             "基础独立稳固，围绕「$primaryGoal」稳步进阶"
     }
 
-    val strengthText = when (space.id) {
+    val strengthText = masteredMemory?.content?.let { compactMemorySnippet(it, 18) } ?: when (space.id) {
         SubjectSpace.ID_MATH -> "常规极限可独立求解"
         SubjectSpace.ID_ENGLISH -> "长难句主干拆解稳"
         SubjectSpace.ID_CPP -> "基础语法与逻辑清晰"
@@ -685,7 +756,7 @@ private fun buildDistilledPortraitSummary(
 
     val priorityWeaknessText = primaryWeakness ?: "暂无明显短板"
 
-    val promptDependencyText = when {
+    val promptDependencyText = preferenceMemory?.content?.let { compactMemorySnippet(it, 18) } ?: when {
         prefersSocratic -> "喜引导追问，低提示"
         prefersExamples && difficulty <= 3 -> "变式题偏依赖例题提示"
         difficulty >= 4 -> "提示依赖低，可冲综合"
@@ -704,7 +775,19 @@ private fun buildDistilledPortraitSummary(
         priorityWeaknessText = priorityWeaknessText,
         promptDependencyText = promptDependencyText,
         nextStepAction = nextStepAction,
+        linkedMemoryCount = allMemories.size,
     )
+}
+
+private fun compactMemorySnippet(raw: String, maxChars: Int = 22): String {
+    val cleaned = raw
+        .removePrefix("讲解顺序偏好：")
+        .removePrefix("讲解节奏偏好：")
+        .removePrefix("表达风格偏好：")
+        .removePrefix("学习偏好：")
+        .removePrefix("学习目标：")
+        .trim()
+    return if (cleaned.length > maxChars) "${cleaned.take(maxChars)}…" else cleaned
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -774,7 +857,7 @@ private fun RemovableChip(
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(text, style = MaterialTheme.typography.labelMedium, color = fg)
-            Icon(Icons.Outlined.Close, contentDescription = "删除", tint = fg, modifier = Modifier.size(13.dp))
+            Icon(Icons.Rounded.Close, contentDescription = "删除", tint = fg, modifier = Modifier.size(13.dp))
         }
     }
 }
@@ -794,7 +877,7 @@ private fun AddCustomChip(onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
         ) {
-            Icon(Icons.Outlined.Add, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
+            Icon(Icons.Rounded.Add, contentDescription = null, tint = colors.primary, modifier = Modifier.size(14.dp))
             Text("自定义", style = MaterialTheme.typography.labelMedium, color = colors.primary)
         }
     }

@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +50,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.ui.components.CompletionCheckBadge
 import cn.mindnook.mobile.ui.components.MineralPill
+import cn.mindnook.mobile.ui.components.rememberMindNookHaptics
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.NotebookFlashcardItem
 import cn.mindnook.mobile.ui.theme.MindNookTheme
@@ -67,28 +69,60 @@ fun FlashcardDeckSheet(
     onDismiss: () -> Unit,
 ) {
     val colors = MindNookTheme.colors
+    val haptics = rememberMindNookHaptics()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     var onlyUnmastered by remember { mutableStateOf(false) }
-    val deck = remember(cards, onlyUnmastered) {
-        if (onlyUnmastered) cards.filter { !it.mastered } else cards
+    var roundQueueIds by remember { mutableStateOf(cards.map { it.id }) }
+    var currentIndex by remember { mutableIntStateOf(0) }
+    var isFlipped by remember { mutableStateOf(false) }
+    var finishedRound by remember { mutableStateOf(cards.isEmpty()) }
+
+    val cardsById = remember(cards) { cards.associateBy { it.id } }
+    val deck = remember(roundQueueIds, cardsById) {
+        roundQueueIds.mapNotNull { cardsById[it] }
     }
-    var currentIndex by remember(deck.size, onlyUnmastered) { mutableIntStateOf(0) }
-    var isFlipped by remember(currentIndex, onlyUnmastered) { mutableStateOf(false) }
-    var finishedRound by remember(onlyUnmastered) { mutableStateOf(false) }
 
     val masteredCount = cards.count { it.mastered }
     val safeIndex = currentIndex.coerceIn(0, (deck.size - 1).coerceAtLeast(0))
-    val currentCard = deck.getOrNull(safeIndex)
+    val currentCard = if (finishedRound) null else deck.getOrNull(safeIndex)
+
+    fun startRound(unmasteredOnly: Boolean) {
+        onlyUnmastered = unmasteredOnly
+        val nextIds = if (unmasteredOnly) {
+            cards.filter { !it.mastered }.map { it.id }
+        } else {
+            cards.map { it.id }
+        }
+        roundQueueIds = nextIds
+        currentIndex = 0
+        isFlipped = false
+        finishedRound = nextIds.isEmpty()
+    }
 
     fun advanceCard(markMastered: Boolean) {
         val card = currentCard ?: return
+        if (markMastered) {
+            haptics.confirm()
+        }
         LocalLearningPrefs.setFlashcardMastered(card.id, markMastered)
         isFlipped = false
-        if (safeIndex + 1 < deck.size) {
-            currentIndex = safeIndex + 1
+        if (onlyUnmastered && markMastered) {
+            // 仅刷未掌握模式下标「已掌握」时正确收缩本轮队列，不回跳第 0 张
+            val nextQueue = roundQueueIds.filterNot { it == card.id }
+            roundQueueIds = nextQueue
+            if (nextQueue.isEmpty() || safeIndex >= nextQueue.size) {
+                finishedRound = true
+                currentIndex = 0
+            } else {
+                currentIndex = safeIndex
+            }
         } else {
-            finishedRound = true
+            if (safeIndex + 1 < deck.size) {
+                currentIndex = safeIndex + 1
+            } else {
+                finishedRound = true
+            }
         }
     }
 
@@ -102,6 +136,7 @@ fun FlashcardDeckSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -149,16 +184,8 @@ fun FlashcardDeckSheet(
                 FlashcardRoundSummary(
                     totalCount = cards.size,
                     masteredCount = masteredCount,
-                    onReviewUnmastered = {
-                        onlyUnmastered = true
-                        currentIndex = 0
-                        finishedRound = false
-                    },
-                    onRestartAll = {
-                        onlyUnmastered = false
-                        currentIndex = 0
-                        finishedRound = false
-                    },
+                    onReviewUnmastered = { startRound(unmasteredOnly = true) },
+                    onRestartAll = { startRound(unmasteredOnly = false) },
                 )
             } else {
                 Row(

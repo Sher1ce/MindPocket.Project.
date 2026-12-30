@@ -1,5 +1,6 @@
 package cn.mindnook.mobile.ui.screens.lesson
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -53,6 +55,7 @@ fun LessonRequirementReuseBanner(
     Surface(
         color = colors.primarySoft,
         shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, colors.border),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -119,6 +122,7 @@ fun LessonRequirementBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -193,6 +197,7 @@ fun WorkedExampleCard(example: WorkedExampleItem) {
     Surface(
         color = colors.card,
         shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, colors.border),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

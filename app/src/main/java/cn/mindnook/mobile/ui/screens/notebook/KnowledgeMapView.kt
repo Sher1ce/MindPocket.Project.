@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -22,10 +23,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Star
@@ -40,6 +41,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -54,20 +56,24 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.mindnook.mobile.data.AppConfig
+import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.MasteryStatus
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.MasteryStatusPill
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.screens.lesson.LessonCatalogData
 import cn.mindnook.mobile.ui.state.SubjectSpace
 import cn.mindnook.mobile.ui.theme.MindNookTheme
 import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** 知识探索地图中的单个学习节点数据。 */
 private data class KnowledgeMapNode(
@@ -113,10 +119,24 @@ fun KnowledgeMapView(
     onOpenLecture: (String) -> Unit,
     onJumpToSources: () -> Unit,
     onShowToast: (String) -> Unit,
+    repository: MindNookRepository? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MindNookTheme.colors
+    val context = LocalContext.current
+    val runtimeConfig by AppConfig.configFlow.collectAsState()
+    val memoryEngine = remember(repository, context) {
+        FallbackLocalMemoryEngineHolder.resolve(repository, context)
+    }
+    val memoryVersion by memoryEngine.version.collectAsState()
     val reverseRecords by ReverseTeachingSessionStore.records.collectAsState()
+
+    LaunchedEffect(memoryEngine, runtimeConfig.connectionMode, memoryVersion) {
+        val persisted = withContext(Dispatchers.IO) {
+            runCatching { memoryEngine.list(profileMode = runtimeConfig.connectionMode) }.getOrDefault(emptyList())
+        }
+        ReverseTeachingSessionStore.syncFromLocalMemory(runtimeConfig.connectionMode, persisted)
+    }
 
     val nodes = remember(notebook.id, chapters, completedLectureKeys, reverseRecords) {
         buildKnowledgeNodes(
@@ -164,7 +184,7 @@ fun KnowledgeMapView(
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = "点击任意节点查看掌握证据、精读讲义或反向教学",
+                            text = "点击任意节点查看掌握证据、精读讲义或讲给我听",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.textSecondary,
                         )
@@ -259,13 +279,14 @@ fun KnowledgeMapView(
         )
     }
 
-    // 4. 节点触发的「反向教学」弹窗
+    // 4. 节点触发的「讲给我听」弹窗
     reverseTeachingTopicId?.let { topicId ->
         ReverseTeachingSheet(
             initialTopicId = topicId,
+            repository = repository,
             onDismiss = { reverseTeachingTopicId = null },
             onCompleted = { eval ->
-                onShowToast("反向教学已记录：${eval.topicTitle} → ${eval.verdict.label}")
+                onShowToast("「讲给我听」已记录：${eval.topicTitle} → ${eval.verdict.label}")
             },
         )
     }
@@ -395,7 +416,7 @@ private fun WindingNodePathCanvas(
             }
         }
 
-        // 2. 节点徽章 + 标签（按 S 型蜿蜒排布，支持错落淡入和弹性按压）
+        // 2. 节点徽章 + 标签（按 S 型蜿蜒排布，支持弹性按压）
         nodes.forEachIndexed { index, node ->
             val spec = resolveNodeVisualSpec(node.baseStatus)
             val isCurrent = node.lectureKey == lastStudiedChapterKey &&
@@ -408,8 +429,7 @@ private fun WindingNodePathCanvas(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(x = xShift, y = yOffset)
-                    .width(156.dp)
-                    .mnStaggerEnter(index = index, stepDelayMillis = 40, offsetYDp = 12.dp),
+                    .width(156.dp),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -609,6 +629,7 @@ private fun NodeDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -711,7 +732,7 @@ private fun NodeDetailBottomSheet(
                     modifier = Modifier.weight(1f),
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.MenuBook,
+                        imageVector = Icons.AutoMirrored.Rounded.MenuBook,
                         contentDescription = null,
                         modifier = Modifier.size(17.dp),
                     )
@@ -733,7 +754,7 @@ private fun NodeDetailBottomSheet(
                         modifier = Modifier.size(17.dp),
                     )
                     Spacer(Modifier.width(6.dp))
-                    Text("反向教学", style = MaterialTheme.typography.labelLarge, color = colors.amberInk)
+                    Text("讲给我听", style = MaterialTheme.typography.labelLarge, color = colors.amberInk)
                 }
             }
         }

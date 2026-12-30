@@ -1,7 +1,6 @@
 package cn.mindnook.mobile.ui.screens.discover
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -12,12 +11,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -29,6 +31,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
@@ -52,7 +55,7 @@ import cn.mindnook.mobile.data.mock.MockDesignFixtures
 import cn.mindnook.mobile.data.network.DataResult
 import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.ui.components.MineralPill
-import cn.mindnook.mobile.ui.components.bounceClick
+import cn.mindnook.mobile.ui.components.mnPressScale
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.SubjectSpace
 import cn.mindnook.mobile.ui.theme.MindNookTheme
@@ -101,7 +104,6 @@ fun DiscoverScreen(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(colors.canvas)
             .statusBarsPadding(),
     ) {
         Text(
@@ -127,7 +129,8 @@ fun DiscoverScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .heightIn(min = 48.dp)
+                                .padding(start = 16.dp, end = if (searchQuery.isNotEmpty()) 4.dp else 16.dp, top = 2.dp, bottom = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
@@ -157,14 +160,19 @@ fun DiscoverScreen(
                                 )
                             }
                             if (searchQuery.isNotEmpty()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "清空搜索",
-                                    tint = colors.textSecondary,
+                                IconButton(
+                                    onClick = { searchQuery = "" },
                                     modifier = Modifier
-                                        .size(18.dp)
-                                        .clickable { searchQuery = "" },
-                                )
+                                        .size(44.dp)
+                                        .clip(CircleShape),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = "清空搜索",
+                                        tint = colors.textSecondary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
                             }
                         }
                     }
@@ -183,7 +191,7 @@ fun DiscoverScreen(
                                 border = if (active) null else BorderStroke(1.dp, colors.border),
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(18.dp))
-                                    .bounceClick { selectedSubject = subj },
+                                    .mnPressScale { selectedSubject = subj },
                             ) {
                                 Text(
                                     text = subj,
@@ -364,6 +372,7 @@ private fun SelectNotebookToImportSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),

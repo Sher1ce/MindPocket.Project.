@@ -30,6 +30,7 @@ import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -48,13 +49,18 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.ui.components.FloatingCapsuleToast
+import cn.mindnook.mobile.ui.components.FloatingToastData
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.HardwareActionBridge
+import cn.mindnook.mobile.ui.components.LocalMindNookToast
+import cn.mindnook.mobile.ui.components.MindNookToastController
 import cn.mindnook.mobile.ui.components.isReducedMotionEnabled
 import cn.mindnook.mobile.ui.components.mindNookOverlayTransition
 import cn.mindnook.mobile.ui.components.mindNookTabTransition
+import cn.mindnook.mobile.ui.components.rememberMindNookHaptics
 import cn.mindnook.mobile.ui.screens.chat.ChatViewModel
 import cn.mindnook.mobile.ui.screens.discover.DiscoverScreen
 import cn.mindnook.mobile.ui.screens.lesson.LessonScreen
@@ -190,9 +196,13 @@ fun MindNookApp(
 ) {
     val colors = MindNookTheme.colors
     val reducedMotion = isReducedMotionEnabled()
-    var floatingToastMessage by remember { mutableStateOf<String?>(null) }
+    val haptics = rememberMindNookHaptics()
+    var floatingToast by remember { mutableStateOf<FloatingToastData?>(null) }
+    val toastController = remember {
+        MindNookToastController { data -> floatingToast = data }
+    }
 
-    val chatViewModel = remember(repository) { ChatViewModel(repository) }
+    val chatViewModel: ChatViewModel = viewModel(factory = ChatViewModel.factory(repository))
     val tabStateHolder = rememberSaveableStateHolder()
 
     var activeTab by rememberSaveable { mutableStateOf(MainTab.NOTEBOOKS) }
@@ -221,7 +231,7 @@ fun MindNookApp(
 
     LaunchedEffect(hardware.hardwareStatusText) {
         hardware.hardwareStatusText?.let { msg ->
-            floatingToastMessage = msg
+            floatingToast = FloatingToastData(message = msg)
             if (!hardware.isHardwareBusy) onDismissHardwareStatus()
         }
     }
@@ -231,11 +241,12 @@ fun MindNookApp(
         activeTab = MainTab.NOTEBOOKS
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .mindNookCanvasBackground(),
-    ) {
+    CompositionLocalProvider(LocalMindNookToast provides toastController) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .mindNookCanvasBackground(),
+        ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = Color.Transparent,
@@ -256,7 +267,12 @@ fun MindNookApp(
                             )
                             NavigationBarItem(
                                 selected = selected,
-                                onClick = { activeTab = tab },
+                                onClick = {
+                                    if (activeTab != tab) {
+                                        haptics.selection()
+                                        activeTab = tab
+                                    }
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = tab.icon,
@@ -320,7 +336,7 @@ fun MindNookApp(
 
                             MainTab.DISCOVER -> DiscoverScreen(
                                 repository = repository,
-                                onImportedNotice = { msg -> floatingToastMessage = msg },
+                                onImportedNotice = { msg -> floatingToast = FloatingToastData(message = msg) },
                             )
 
                             MainTab.PROFILE -> ProfileScreen(
@@ -345,7 +361,7 @@ fun MindNookApp(
                                     activeTab = MainTab.DISCOVER
                                 },
                                 onShowToast = { msg ->
-                                    floatingToastMessage = msg
+                                    floatingToast = FloatingToastData(message = msg)
                                 },
                             )
                         }
@@ -399,7 +415,7 @@ fun MindNookApp(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .mindNookCanvasBackground()
+                        .background(colors.canvas)
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
@@ -486,11 +502,15 @@ fun MindNookApp(
 
         // 顶部悬浮胶囊提示提升至最外层，在浮层页面中同样实时可见，且横向避开顶栏返回与右侧按钮
         FloatingCapsuleToast(
-            message = floatingToastMessage,
-            onDismiss = { floatingToastMessage = null },
+            message = floatingToast?.message,
+            onDismiss = { floatingToast = null },
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(horizontal = if (overlayRoute !is AppOverlayRoute.None) 44.dp else 0.dp),
+            tone = floatingToast?.tone,
+            actionLabel = floatingToast?.actionLabel,
+            onAction = floatingToast?.onAction,
         )
+        }
     }
 }

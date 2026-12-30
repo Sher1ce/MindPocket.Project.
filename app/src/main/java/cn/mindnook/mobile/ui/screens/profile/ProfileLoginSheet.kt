@@ -8,12 +8,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Visibility
-import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -75,18 +76,19 @@ fun ProfileLoginBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .imePadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("登录 MindNook 账号", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
+                Text("登录 MindPocket 账号", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
                 Text(
                     text = if (isRealBackend) {
                         "将连接 $serverUrl 并自动保持登录状态"
                     } else {
-                        "当前未启用后端模式，如需登录云端账号请先在「设置 → 连接与模型」切换为 MindNook 后端"
+                        "当前未启用后端模式，如需登录云端账号请先在「设置 → 连接与模型」切换为配套后端"
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.textSecondary,
@@ -118,7 +120,7 @@ fun ProfileLoginBottomSheet(
                 trailingIcon = {
                     IconButton(onClick = { showPassword = !showPassword }) {
                         Icon(
-                            imageVector = if (showPassword) Icons.Outlined.VisibilityOff else Icons.Outlined.Visibility,
+                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                             contentDescription = if (showPassword) "隐藏密码" else "显示密码",
                             tint = colors.textSecondary,
                         )

@@ -8,28 +8,26 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoStories
 import androidx.compose.material.icons.rounded.CameraAlt
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.Functions
-import androidx.compose.material.icons.rounded.Lightbulb
-import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -55,6 +53,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,33 +62,37 @@ import androidx.compose.ui.unit.sp
 import cn.mindnook.mobile.data.AppConfig
 import cn.mindnook.mobile.data.ConnectionMode
 import cn.mindnook.mobile.data.RuntimeConfigSnapshot
+import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.EnglishStage
 import cn.mindnook.mobile.ui.components.MindNookBrandMark
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.screens.lesson.LessonCatalogData
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.SubjectSpace
+import cn.mindnook.mobile.ui.theme.MindNookRadius
 import cn.mindnook.mobile.ui.theme.MindNookTheme
 import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
+import java.util.Calendar
 
 /**
- * 极简高级版 Tab 1「笔记本」书架首页：
- * - 去掉顶部笨重横条，右下角悬浮一枚清透蓝圆形相机 FAB，直达独立纯净「AI 拍题答疑」页；
- * - 每张笔记本卡片严格精简为 3 层：学科图标 + 17sp 标题（最近打开那本旁带极淡「最近」小字）+ 一行副标题 + 4dp 极细进度条。
+ * 「灯下的书桌」极简书架首页（Tab 1「笔记本」）：
+ * - 一屏一个主焦点：安静问候头 + 今日复测轻卡 + 笔记本列表，去掉重复堆砌的入口与路演按钮；
+ * - 连接态收敛至极克制的小圆点/单字提示，仅在非演示模式或待配置异常时显眼；
+ * - 列表取消 `mnStaggerEnter`，避免滑动回收重排闪烁。
  */
 @Composable
 fun NotebookShelfScreen(
     onOpenNotebook: (notebookId: String) -> Unit,
     onOpenPhotoQa: () -> Unit,
     onOpenConnectionSettings: (() -> Unit)? = null,
+    repository: MindNookRepository? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MindNookTheme.colors
     val context = LocalContext.current
     val profile by LocalLearningPrefs.state.collectAsState()
     val runtimeConfig by AppConfig.configFlow.collectAsState()
-    val reverseRecords by ReverseTeachingSessionStore.records.collectAsState()
+    val greetingText = remember { quietDeskGreeting() }
     var showCreateSheet by remember { mutableStateOf(false) }
     var showConnectionSheet by remember { mutableStateOf(false) }
     var showReverseTeachingSheet by remember { mutableStateOf(false) }
@@ -107,11 +111,11 @@ fun NotebookShelfScreen(
             .statusBarsPadding(),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // MindNook 品牌头 + 克制连接态轻胶囊 + 右上角新建胶囊
+            // 安静克制的书架顶栏：品牌字标 + 极轻连接小圆点/单字 + 问候语 + 新建胶囊
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 16.dp),
+                    .padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -119,30 +123,17 @@ fun NotebookShelfScreen(
                     modifier = Modifier
                         .weight(1f)
                         .padding(end = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp),
-                    ) {
-                        MindNookBrandMark(size = 28.dp)
-                        Text(
-                            text = "MindNook",
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = colors.textPrimary,
-                        )
-                    }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
+                        MindNookBrandMark(size = 26.dp)
                         Text(
-                            text = "让每一次学会，都有证据",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
+                            text = "MindPocket",
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = colors.textPrimary,
                         )
                         ConnectionModePill(
                             config = runtimeConfig,
@@ -155,63 +146,37 @@ fun NotebookShelfScreen(
                             },
                         )
                     }
+                    Text(
+                        text = greetingText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Surface(
+                    color = colors.primary,
+                    shape = RoundedCornerShape(MindNookRadius.Control),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(MindNookRadius.Control))
+                        .mnPressScale { showCreateSheet = true },
                 ) {
-                    Surface(
-                        color = colors.card,
-                        shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, colors.border),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .mnPressScale(pressedScale = 0.96f) { showCoachDialog = true },
+                    Row(
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Lightbulb,
-                                contentDescription = "新手引导",
-                                tint = colors.textSecondary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = "引导",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                softWrap = false,
-                            )
-                        }
-                    }
-                    Surface(
-                        color = colors.primary,
-                        shape = RoundedCornerShape(20.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(20.dp))
-                            .mnPressScale { showCreateSheet = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Add,
-                                contentDescription = null,
-                                tint = colors.onPrimary,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Text(
-                                text = "新建",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = colors.onPrimary,
-                            )
-                        }
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = null,
+                            tint = colors.onPrimary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Text(
+                            text = "新建",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = colors.onPrimary,
+                        )
                     }
                 }
             }
@@ -219,7 +184,7 @@ fun NotebookShelfScreen(
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 96.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
                 item(key = "daily_retest_card") {
                     DailyRetestCard(
@@ -227,22 +192,11 @@ fun NotebookShelfScreen(
                             reverseTeachingInitialTopicId = topicId
                             showReverseTeachingSheet = true
                         },
-                        modifier = Modifier.mnStaggerEnter(index = 0),
+                        repository = repository,
                     )
                 }
 
-                item(key = "reverse_teaching_quick_entry") {
-                    ReverseTeachingShelfCard(
-                        completedCount = reverseRecords.size,
-                        onClick = {
-                            reverseTeachingInitialTopicId = null
-                            showReverseTeachingSheet = true
-                        },
-                        modifier = Modifier.mnStaggerEnter(index = 1),
-                    )
-                }
-
-                itemsIndexed(profile.subjectSpaces, key = { _, it -> it.id }) { index, notebook ->
+                items(profile.subjectSpaces, key = { it.id }) { notebook ->
                     val sourcesCount = profile.sourcesForNotebook(notebook.id).size
                     val chapters = LessonCatalogData.chaptersForSubject(notebook.id, EnglishStage.CET6)
                     val completedCount = chapters.count { it.first in profile.completedLectureKeys }
@@ -275,7 +229,6 @@ fun NotebookShelfScreen(
                         accentBg = accentBg,
                         subtitle = subtitle,
                         progressFraction = progressFraction,
-                        modifier = Modifier.mnStaggerEnter(index = index + 2),
                         onClick = {
                             LocalLearningPrefs.selectSubjectSpace(notebook.id)
                             onOpenNotebook(notebook.id)
@@ -285,7 +238,7 @@ fun NotebookShelfScreen(
             }
         }
 
-        // 右下角松烟黛青悬浮圆形相机按钮（直达独立 AI 拍题答疑页）
+        // 右下角松烟黛青悬浮圆形相机按钮（直达独立拍题答疑页）
         Surface(
             color = colors.primary,
             shape = CircleShape,
@@ -300,7 +253,7 @@ fun NotebookShelfScreen(
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.CameraAlt,
-                    contentDescription = "AI 拍题答疑",
+                    contentDescription = "拍题答疑",
                     tint = colors.onPrimary,
                     modifier = Modifier.size(25.dp),
                 )
@@ -333,6 +286,7 @@ fun NotebookShelfScreen(
     if (showReverseTeachingSheet) {
         ReverseTeachingSheet(
             initialTopicId = reverseTeachingInitialTopicId,
+            repository = repository,
             onDismiss = {
                 showReverseTeachingSheet = false
                 reverseTeachingInitialTopicId = null
@@ -356,101 +310,14 @@ fun NotebookShelfScreen(
     }
 }
 
-@Composable
-private fun ReverseTeachingShelfCard(
-    completedCount: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MindNookTheme.colors
-    val innerBg = if (colors.isNight) {
-        Modifier.background(colors.card)
-    } else {
-        Modifier.background(
-            Brush.horizontalGradient(
-                colors = listOf(colors.amberSoft.copy(alpha = 0.55f), colors.card),
-            ),
-        )
-    }
-    Surface(
-        color = colors.card,
-        shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, colors.amber.copy(alpha = 0.28f)),
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .mnPressScale(onClick = onClick),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(innerBg)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(13.dp))
-                    .background(colors.amberSoft),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.RecordVoiceOver,
-                    contentDescription = null,
-                    tint = colors.amberInk,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Text(
-                    text = "AI 反向教学 · 今天你当老师",
-                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
-                    color = colors.textPrimary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = if (completedCount > 0) {
-                        "已完成 $completedCount 场 · 讲透反例边界，直冲 Lv.5 能讲明白"
-                    } else {
-                        "讲给 AI 学生听，经住反例追问才算真学会"
-                    },
-                    style = MaterialTheme.typography.bodySmall.copy(
-                        fontFeatureSettings = TABULAR_NUMBERS,
-                    ),
-                    color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Surface(
-                color = colors.primarySoft,
-                shape = RoundedCornerShape(999.dp),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    Text(
-                        text = "去开讲",
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = colors.primary,
-                    )
-                    Icon(
-                        imageVector = Icons.Rounded.ChevronRight,
-                        contentDescription = null,
-                        tint = colors.primary,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            }
-        }
+private fun quietDeskGreeting(): String {
+    val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+    return when (hour) {
+        in 5..11 -> "早安，翻开今天这一页"
+        in 12..13 -> "午安，歇一会再继续"
+        in 14..18 -> "下午好，桌前安静正好"
+        in 19..22 -> "晚上好，灯下慢慢学"
+        else -> "夜深了，收个尾早点休息"
     }
 }
 
@@ -460,65 +327,91 @@ private fun ConnectionModePill(
     onClick: () -> Unit,
 ) {
     val colors = MindNookTheme.colors
+
+    // 演示模式下收敛为极克制的小圆点（带 44dp 点击热区）；仅非 MOCK 或待配置异常时显眼呈现单字徽标
+    if (config.connectionMode == ConnectionMode.MOCK) {
+        Box(
+            modifier = Modifier
+                .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                .clip(CircleShape)
+                .semantics { contentDescription = "当前为本地演示模式，点击查看连接状态" }
+                .mnPressScale(pressedScale = 0.92f, onClick = onClick),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .size(7.dp)
+                    .clip(CircleShape)
+                    .background(colors.textSecondary.copy(alpha = 0.42f)),
+            )
+        }
+        return
+    }
+
     val (label, fgColor, bgColor, borderColor) = when (config.connectionMode) {
-        ConnectionMode.MOCK -> Quadruple(
-            "演示",
-            colors.textSecondary,
-            colors.subtle,
-            colors.border,
-        )
         ConnectionMode.DIRECT_LLM -> if (config.directApiKey.isNotBlank()) {
             Quadruple(
-                "直连 · ${config.directModel}",
+                "直连",
                 colors.growth,
                 colors.growthSoft,
-                colors.growth.copy(alpha = 0.22f),
+                colors.growth.copy(alpha = 0.24f),
             )
         } else {
             Quadruple(
-                "直连 · 待配置",
-                colors.amber,
+                "待配",
+                colors.amberInk,
                 colors.amberSoft,
-                colors.amber.copy(alpha = 0.24f),
+                colors.amber.copy(alpha = 0.32f),
             )
         }
         ConnectionMode.BACKEND -> Quadruple(
             "后端",
             colors.primary,
             colors.primarySoft,
-            colors.primary.copy(alpha = 0.22f),
+            colors.primary.copy(alpha = 0.24f),
+        )
+        ConnectionMode.MOCK -> Quadruple(
+            "演示",
+            colors.textSecondary,
+            colors.subtle,
+            colors.border,
         )
     }
 
-    Surface(
-        color = bgColor,
-        shape = RoundedCornerShape(999.dp),
-        border = BorderStroke(0.75.dp, borderColor),
+    Box(
         modifier = Modifier
-            .widthIn(max = 176.dp)
+            .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
             .clip(RoundedCornerShape(999.dp))
             .mnPressScale(pressedScale = 0.96f, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
     ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
+        Surface(
+            color = bgColor,
+            shape = RoundedCornerShape(999.dp),
+            border = BorderStroke(0.75.dp, borderColor),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(5.5.dp)
-                    .clip(CircleShape)
-                    .background(fgColor),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFeatureSettings = TABULAR_NUMBERS,
-                ),
-                color = fgColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(5.5.dp)
+                        .clip(CircleShape)
+                        .background(fgColor),
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Medium,
+                    ),
+                    color = fgColor,
+                    maxLines = 1,
+                    softWrap = false,
+                )
+            }
         }
     }
 }
@@ -540,7 +433,7 @@ private fun ConnectionStatusSummarySheet(
     val modeTitle = when (config.connectionMode) {
         ConnectionMode.MOCK -> "本地演示模式"
         ConnectionMode.DIRECT_LLM -> "直连大模型模式"
-        ConnectionMode.BACKEND -> "MindNook 真实后端"
+        ConnectionMode.BACKEND -> "MindPocket 配套后端"
     }
     val modeDesc = when (config.connectionMode) {
         ConnectionMode.MOCK -> "离线开箱可用，所有对话与示例数据均在本地运行。"
@@ -554,13 +447,14 @@ private fun ConnectionStatusSummarySheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = MindNookRadius.Sheet, topEnd = MindNookRadius.Sheet),
         containerColor = colors.card,
         contentColor = colors.textPrimary,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -568,7 +462,7 @@ private fun ConnectionStatusSummarySheet(
             Text("当前连接状态", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
             Surface(
                 color = colors.subtle,
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(MindNookRadius.Card),
                 border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -641,11 +535,11 @@ private fun NotebookShelfCard(
 
     Surface(
         color = colors.card,
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(MindNookRadius.Card),
         border = BorderStroke(1.dp, if (isRecent) colors.primary.copy(alpha = 0.16f) else colors.border),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(MindNookRadius.Card))
             .mnPressScale(onClick = onClick),
     ) {
         Column(
@@ -661,7 +555,7 @@ private fun NotebookShelfCard(
                 Box(
                     modifier = Modifier
                         .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(RoundedCornerShape(MindNookRadius.Control))
                         .background(accentBg),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -744,7 +638,7 @@ private fun CreateNotebookBottomSheet(
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = MindNookRadius.Sheet, topEnd = MindNookRadius.Sheet),
         containerColor = colors.card,
         contentColor = colors.textPrimary,
     ) {
@@ -752,6 +646,7 @@ private fun CreateNotebookBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
+                .navigationBarsPadding()
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -801,7 +696,7 @@ private fun CreateNotebookBottomSheet(
                         containerColor = colors.primary,
                         contentColor = colors.onPrimary,
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(MindNookRadius.Control),
                 ) {
                     Text("创建并进入")
                 }

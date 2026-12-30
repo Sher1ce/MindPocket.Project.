@@ -11,7 +11,7 @@ import cn.mindnook.mobile.R
 /**
  * 全局锁定 OPPO Sans 旗舰字体，彻底摆脱手机系统花体干扰：
  * - 全部 15 个 MaterialTheme.typography 槽位统一绑定 `OppoSansFontFamily`；
- * - 护眼排版精修：教学正文 15.5.sp / 行高 27.sp / 字间距 0.3.sp；
+ * - 6 级清晰视觉字阶：`Display(28sp) / Title(20sp) / Headline(17sp) / Body(15.5sp, lh=27sp) / Meta(13sp) / Micro(11.5sp)`；
  * - 数字/倒计时/页码统一开启等宽数字 `fontFeatureSettings = "tnum"`。
  */
 const val TABULAR_NUMBERS = "tnum"
@@ -25,6 +25,60 @@ val OppoSansFontFamily = FontFamily(
 
 val MindNookFontFamily: FontFamily = OppoSansFontFamily
 
+/**
+ * MindNook 6 级语义字阶（Opus 5.5 + Neon 排版规范）：
+ * 清晰拉开 `Display(28sp) / Title(20sp) / Headline(17sp) / Body(15.5sp, lh=27sp) / Meta(13sp) / Micro(11.5sp)`。
+ */
+object MindNookTextScale {
+    val Display = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 28.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.2).sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+    val Title = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 20.sp,
+        lineHeight = 28.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+    val Headline = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.15.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+    val Body = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.5.sp,
+        lineHeight = 27.sp,
+        letterSpacing = 0.3.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+    val Meta = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 13.sp,
+        lineHeight = 19.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+    val Micro = TextStyle(
+        fontFamily = OppoSansFontFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 11.5.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.1.sp,
+        fontFeatureSettings = TABULAR_NUMBERS,
+    )
+}
+
 val MindNookTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = OppoSansFontFamily,
@@ -33,13 +87,7 @@ val MindNookTypography = Typography(
         lineHeight = 40.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    displayMedium = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    displayMedium = MindNookTextScale.Display,
     displaySmall = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.SemiBold,
@@ -47,40 +95,21 @@ val MindNookTypography = Typography(
         lineHeight = 32.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    headlineLarge = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.Bold,
-        fontSize = 26.sp,
-        lineHeight = 34.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    headlineLarge = MindNookTextScale.Display,
     headlineMedium = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.Bold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
+        fontSize = 22.sp,
+        lineHeight = 30.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    headlineSmall = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 20.sp,
-        lineHeight = 28.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
-    titleLarge = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 17.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.2.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    headlineSmall = MindNookTextScale.Title,
+    titleLarge = MindNookTextScale.Headline,
     titleMedium = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 16.5.sp,
-        lineHeight = 24.sp,
+        fontSize = 16.sp,
+        lineHeight = 23.sp,
         letterSpacing = 0.15.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
@@ -91,14 +120,7 @@ val MindNookTypography = Typography(
         lineHeight = 21.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    bodyLarge = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 15.5.sp,
-        lineHeight = 27.sp,
-        letterSpacing = 0.3.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    bodyLarge = MindNookTextScale.Body,
     bodyMedium = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.Normal,
@@ -107,13 +129,7 @@ val MindNookTypography = Typography(
         letterSpacing = 0.2.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    bodySmall = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.5.sp,
-        lineHeight = 19.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    bodySmall = MindNookTextScale.Meta,
     labelLarge = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.Medium,
@@ -124,17 +140,11 @@ val MindNookTypography = Typography(
     labelMedium = TextStyle(
         fontFamily = OppoSansFontFamily,
         fontWeight = FontWeight.Medium,
-        fontSize = 12.5.sp,
+        fontSize = 13.sp,
         lineHeight = 18.sp,
         fontFeatureSettings = TABULAR_NUMBERS,
     ),
-    labelSmall = TextStyle(
-        fontFamily = OppoSansFontFamily,
-        fontWeight = FontWeight.Medium,
-        fontSize = 11.5.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = TABULAR_NUMBERS,
-    ),
+    labelSmall = MindNookTextScale.Micro,
 )
 
 /** 电子书式全宽教学正文 / 对话回复专用护眼样式（OPPO Sans 15.5.sp / 行高 27.sp / 字间距 0.3.sp）。 */

@@ -16,10 +16,15 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.Call
 import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
@@ -66,12 +71,22 @@ data class DirectLlmConfig(
     }
 }
 
-/** OpenAI Chat Completions 消息项。 */
+/**
+ * OpenAI Chat Completions 消息项。
+ *
+ * - 当 [imageDataUrl] 为空或未通过 `data:image/...;base64,...` 安全校验时，序列化为标准纯文本 `"content": "..."`；
+ * - 当 [imageDataUrl] 合法时，序列化为 OpenAI Vision 多模态 `"content"` 数组；
+ * - 覆盖 [toString]，严禁在日志或异常栈中输出完整 Base64 图片数据。
+ */
 @Serializable
 data class DirectLlmMessage(
     @SerialName("role") val role: String,
     @SerialName("content") val content: String,
-)
+    val imageDataUrl: String? = null,
+) {
+    override fun toString(): String =
+        "DirectLlmMessage(role=$role, contentLength=${content.length}, hasImage=${!imageDataUrl.isNullOrBlank()})"
+}
 
 /** OpenAI 兼容流式事件。 */
 sealed interface DirectLlmEvent {
@@ -88,9 +103,15 @@ class DirectLlmException(
 ) : Exception(message, cause)
 
 @Serializable
+private data class DirectWireMessage(
+    @SerialName("role") val role: String,
+    @SerialName("content") val content: JsonElement,
+)
+
+@Serializable
 private data class DirectChatCompletionRequest(
     @SerialName("model") val model: String,
-    @SerialName("messages") val messages: List<DirectLlmMessage>,
+    @SerialName("messages") val messages: List<DirectWireMessage>,
     @SerialName("stream") val stream: Boolean,
     @SerialName("max_tokens") val maxTokens: Int? = null,
     @SerialName("temperature") val temperature: Double? = null,
@@ -140,7 +161,7 @@ class DirectLlmClient(
         } catch (e: IllegalArgumentException) {
             trySend(
                 DirectLlmEvent.Error(
-                    message = AppConfig.redactApiKey(e.message ?: "接口地址格式不正确，请检查 Base URL。", config.apiKey),
+                    message = sanitizeErrorText(e.message ?: "接口地址格式不正确，请检查 Base URL。", config.apiKey),
                     code = null,
                 ),
             )
@@ -148,13 +169,11 @@ class DirectLlmClient(
             return@callbackFlow
         }
 
-        val payload = JsonConfig.instance.encodeToString(
-            DirectChatCompletionRequest(
-                model = config.model.trim(),
-                messages = messages,
-                stream = true,
-                temperature = config.temperature,
-            ),
+        val payload = encodeCompletionRequest(
+            model = config.model.trim(),
+            messages = messages,
+            stream = true,
+            temperature = config.temperature,
         )
 
         val request = Request.Builder()
@@ -260,6 +279,94 @@ class DirectLlmClient(
     suspend fun testConnection(config: RuntimeConfigSnapshot): Result<String> =
         testConnection(DirectLlmConfig.fromSnapshot(config))
 
+    suspend fun chatOnce(
+        config: RuntimeConfigSnapshot,
+        messages: List<DirectLlmMessage>,
+        maxTokens: Int? = 512,
+        temperature: Double? = 0.1,
+    ): Result<String> = chatOnce(
+        config = DirectLlmConfig.fromSnapshot(config).copy(temperature = temperature),
+        messages = messages,
+        maxTokens = maxTokens,
+    )
+
+    /**
+     * 非流式单轮调用（`stream: false`），供异步学习记忆提炼等后台轻量任务使用。
+     * 所有错误均做 API Key 脱敏，协程取消时自动取消底层 OkHttp Call。
+     */
+    suspend fun chatOnce(
+        config: DirectLlmConfig,
+        messages: List<DirectLlmMessage>,
+        maxTokens: Int? = 512,
+    ): Result<String> {
+        val validationError = validateConfig(config, requireMessages = true, messages = messages)
+        if (validationError != null) {
+            return Result.failure(DirectLlmException(validationError))
+        }
+
+        val targetUrl = try {
+            normalizeChatCompletionsUrl(config.baseUrl)
+        } catch (e: IllegalArgumentException) {
+            val safeMsg = sanitizeErrorText(e.message ?: "接口地址格式不正确，请检查 Base URL。", config.apiKey)
+            return Result.failure(DirectLlmException(safeMsg, cause = e))
+        }
+
+        val payload = encodeCompletionRequest(
+            model = config.model.trim(),
+            messages = messages,
+            stream = false,
+            maxTokens = maxTokens,
+            temperature = config.temperature,
+        )
+        val request = Request.Builder()
+            .url(targetUrl)
+            .header("Authorization", "Bearer ${config.apiKey.trim()}")
+            .header("Accept", "application/json")
+            .header("Content-Type", "application/json")
+            .post(payload.toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+
+        return withContext(ioDispatcher) {
+            suspendCancellableCoroutine { continuation ->
+                val call = probeClient.newCall(request)
+                continuation.invokeOnCancellation { call.cancel() }
+                call.enqueue(
+                    object : Callback {
+                        override fun onFailure(call: Call, e: IOException) {
+                            if (!continuation.isActive) return
+                            val msg = formatThrowableError(e, config.apiKey)
+                            continuation.resume(Result.failure(DirectLlmException(msg, cause = e)))
+                        }
+
+                        override fun onResponse(call: Call, response: Response) {
+                            response.use { resp ->
+                                if (!continuation.isActive) return
+                                val rawBody = runCatching { resp.body?.string() }.getOrNull().orEmpty()
+                                if (!resp.isSuccessful) {
+                                    val msg = formatHttpError(resp.code, rawBody, config.apiKey)
+                                    continuation.resume(
+                                        Result.failure(DirectLlmException(msg, statusCode = resp.code)),
+                                    )
+                                    return
+                                }
+                                val reply = extractNonStreamContent(rawBody)
+                                if (reply == null) {
+                                    val errDetail = extractErrorDetail(rawBody, config.apiKey)
+                                        ?: "服务端返回非标准 OpenAI 响应，请检查接口地址是否正确。"
+                                    continuation.resume(
+                                        Result.failure(DirectLlmException(errDetail, statusCode = resp.code)),
+                                    )
+                                    return
+                                }
+                                continuation.resume(Result.success(reply))
+                            }
+                        }
+                    },
+                )
+            }
+        }
+    }
+
     /**
      * 发送最小非流式请求验证连通性与鉴权，供设置页「测试连接」按钮使用。
      * 任何失败均返回清晰的中文提示，绝不泄漏 [DirectLlmConfig.apiKey]。
@@ -273,17 +380,15 @@ class DirectLlmClient(
         val targetUrl = try {
             normalizeChatCompletionsUrl(config.baseUrl)
         } catch (e: IllegalArgumentException) {
-            val safeMsg = AppConfig.redactApiKey(e.message ?: "接口地址格式不正确，请检查 Base URL。", config.apiKey)
+            val safeMsg = sanitizeErrorText(e.message ?: "接口地址格式不正确，请检查 Base URL。", config.apiKey)
             return Result.failure(DirectLlmException(safeMsg, cause = e))
         }
 
-        val payload = JsonConfig.instance.encodeToString(
-            DirectChatCompletionRequest(
-                model = config.model.trim(),
-                messages = listOf(DirectLlmMessage(role = "user", content = "ping")),
-                stream = false,
-                maxTokens = 8,
-            ),
+        val payload = encodeCompletionRequest(
+            model = config.model.trim(),
+            messages = listOf(DirectLlmMessage(role = "user", content = "ping")),
+            stream = false,
+            maxTokens = 8,
         )
         val request = Request.Builder()
             .url(targetUrl)
@@ -362,7 +467,7 @@ class DirectLlmClient(
                 ?: "模型流式返回错误，请稍后重试。"
             val code = (errorObj["code"] as? JsonPrimitive)?.intOrNull
             return ParsedSseChunk(
-                errorMessage = AppConfig.redactApiKey(detail, apiKey),
+                errorMessage = sanitizeErrorText(detail, apiKey),
                 errorCode = code,
             )
         }
@@ -409,7 +514,7 @@ class DirectLlmClient(
             root["message"] is JsonPrimitive -> (root["message"] as JsonPrimitive).contentOrNull
             else -> null
         }?.trim()?.takeIf { it.isNotEmpty() } ?: return null
-        return AppConfig.redactApiKey(rawDetail, apiKey)
+        return sanitizeErrorText(rawDetail, apiKey)
     }
 
     private fun formatHttpError(statusCode: Int, rawBody: String?, apiKey: String): String {
@@ -433,7 +538,49 @@ class DirectLlmClient(
             is IOException -> "网络连接失败，请检查 Base URL 与网络状态。"
             else -> throwable.message?.takeIf { it.isNotBlank() } ?: "直连调用失败，请稍后重试。"
         }
-        return AppConfig.redactApiKey(base, apiKey)
+        return sanitizeErrorText(base, apiKey)
+    }
+
+    private fun encodeCompletionRequest(
+        model: String,
+        messages: List<DirectLlmMessage>,
+        stream: Boolean,
+        maxTokens: Int? = null,
+        temperature: Double? = null,
+    ): String = JsonConfig.instance.encodeToString(
+        DirectChatCompletionRequest(
+            model = model,
+            messages = messages.map { it.toWireMessage() },
+            stream = stream,
+            maxTokens = maxTokens,
+            temperature = temperature,
+        ),
+    )
+
+    private fun DirectLlmMessage.toWireMessage(): DirectWireMessage {
+        val safeImageUrl = sanitizeImageDataUrl(imageDataUrl)
+        if (safeImageUrl == null) {
+            return DirectWireMessage(
+                role = role,
+                content = JsonPrimitive(content),
+            )
+        }
+        val parts = buildJsonArray {
+            addJsonObject {
+                put("type", "text")
+                put("text", content)
+            }
+            addJsonObject {
+                put("type", "image_url")
+                putJsonObject("image_url") {
+                    put("url", safeImageUrl)
+                }
+            }
+        }
+        return DirectWireMessage(
+            role = role,
+            content = parts,
+        )
     }
 
     private fun validateConfig(
@@ -450,9 +597,51 @@ class DirectLlmClient(
     companion object {
         private val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
         private const val CHAT_COMPLETIONS_SUFFIX = "/chat/completions"
+        private val SAFE_IMAGE_DATA_URL_REGEX =
+            Regex("""^data:image/[a-z0-9][a-z0-9.+-]*;base64,[A-Za-z0-9+/=]+$""", RegexOption.IGNORE_CASE)
+        private val DATA_IMAGE_BASE64_SCRUB_REGEX =
+            Regex("""data:image/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=]+""", RegexOption.IGNORE_CASE)
+        private val VISION_UNSUPPORTED_KEYWORDS = listOf(
+            "image_url",
+            "image",
+            "vision",
+            "multimodal",
+            "multi-modal",
+            "不支持图片",
+            "不支持图像",
+            "不支持视觉",
+            "不支持多模态",
+            "非视觉",
+            "untagged enum",
+            "expected a string",
+            "must be a string",
+        )
 
         /** 默认单例，便于 UI 层轻量复用连接池。 */
         val default: DirectLlmClient by lazy { DirectLlmClient() }
+
+        /**
+         * 校验并规范化图片 Data URL，仅放行安全前缀 `data:image/...;base64,...` 且包含有效 Base64 载荷的字符串；
+         * 非法前缀（如 `http://`、`file://`、`data:text/html;...` 或空载荷）一律返回 `null` 安全忽略。
+         */
+        fun sanitizeImageDataUrl(raw: String?): String? {
+            if (raw.isNullOrBlank()) return null
+            val compact = raw.trim().replace("\r", "").replace("\n", "")
+            return compact.takeIf { SAFE_IMAGE_DATA_URL_REGEX.matches(it) }
+        }
+
+        /** 对错误文本同时脱敏明文 API Key 与任何回显的 Base64 图片载荷。 */
+        fun sanitizeErrorText(text: String, apiKey: String): String {
+            val withoutKey = AppConfig.redactApiKey(text, apiKey)
+            return DATA_IMAGE_BASE64_SCRUB_REGEX.replace(withoutKey, "data:image/[REDACTED]")
+        }
+
+        /** 判断直连报错是否源于当前模型不支持多模态图片输入。 */
+        fun isUnsupportedImageError(statusCode: Int?, errorMessage: String): Boolean {
+            if (statusCode != null && statusCode !in setOf(400, 415, 422)) return false
+            val lower = errorMessage.lowercase()
+            return VISION_UNSUPPORTED_KEYWORDS.any { lower.contains(it) }
+        }
 
         fun defaultOkHttpClient(): OkHttpClient = OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)

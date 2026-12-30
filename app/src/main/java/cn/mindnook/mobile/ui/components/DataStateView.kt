@@ -20,11 +20,11 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.outlined.MenuBook
-import androidx.compose.material.icons.outlined.CloudOff
-import androidx.compose.material.icons.outlined.PersonAddAlt
-import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.TaskAlt
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.PersonAddAlt
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.TaskAlt
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -140,19 +140,19 @@ private fun EmptyStateCard(
     val colors = MindNookTheme.colors
     val (icon, title, primaryLabel, primaryAction) = when (reason) {
         EmptyReason.NOT_ONBOARDED -> Quadruple(
-            Icons.Outlined.PersonAddAlt,
+            Icons.Rounded.PersonAddAlt,
             "先花 30 秒建立学习档案",
             "开始 4 步建档",
             onStartOnboarding,
         )
         EmptyReason.NO_MATERIALS -> Quadruple(
-            Icons.AutoMirrored.Outlined.MenuBook,
+            Icons.AutoMirrored.Rounded.MenuBook,
             "还没有导入课程资料",
             "导入资料 / 教材",
             onImportMaterial,
         )
         EmptyReason.NO_ITEMS -> Quadruple(
-            Icons.Outlined.TaskAlt,
+            Icons.Rounded.TaskAlt,
             "当前暂无记录",
             "刷新看看",
             onRetry,
@@ -260,7 +260,7 @@ private fun ErrorStateCard(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.CloudOff,
+                        imageVector = Icons.Rounded.CloudOff,
                         contentDescription = null,
                         tint = colors.alert,
                         modifier = Modifier.size(26.dp),
@@ -289,7 +289,7 @@ private fun ErrorStateCard(
                     shape = RoundedCornerShape(10.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Outlined.Refresh,
+                        imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp),
                     )

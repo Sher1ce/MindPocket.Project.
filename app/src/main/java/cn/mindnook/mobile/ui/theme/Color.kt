@@ -17,7 +17,10 @@ object MindNookPalette {
     val PaperRail = Color(0xFFF1EFE9)
     val PaperSubtle = Color(0xFFF3F1EB)
     val PaperCard = Color(0xFFFFFFFF)
+    val PaperActive = Color(0xFFE8E5DC)
     val PaperBorder = Color(0xFFE5E1D8)
+    val PaperRule = Color(0xFFECE9E0)
+    val PaperControlBorder = Color(0xFFD5CFC3)
     val PaperTextPrimary = Color(0xFF1A1A18)
     val PaperTextBody = Color(0xFF2C2B27)
     val PaperTextSecondary = Color(0xFF66635B)
@@ -30,6 +33,7 @@ object MindNookPalette {
     val PaperAlertInk = Color(0xFFA13F30)
     val PaperAlertSoft = Color(0xFFF9EAE7)
     val PaperGrowth = Color(0xFF2F6B57)
+    val PaperGrowthInk = Color(0xFF265B49)
     val PaperGrowthSoft = Color(0xFFEAF2EE)
     val PaperAmber = Color(0xFFA67228)
     val PaperAmberInk = Color(0xFF8A5D1E)
@@ -49,7 +53,10 @@ object MindNookPalette {
     val NightRail = Color(0xFF10100F)
     val NightSubtle = Color(0xFF232220)
     val NightCard = Color(0xFF1C1B19)
+    val NightActive = Color(0xFF2A2926)
     val NightBorder = Color(0xFF2A2926)
+    val NightRule = Color(0xFF22211E)
+    val NightControlBorder = Color(0xFF3B3934)
     val NightTextPrimary = Color(0xFFF2F0EA)
     val NightTextBody = Color(0xFFDDD9CE)
     val NightTextSecondary = Color(0xFFA4A096)
@@ -62,6 +69,7 @@ object MindNookPalette {
     val NightAlertInk = Color(0xFFEE8D7B)
     val NightAlertSoft = Color(0xFF2F1D1A)
     val NightGrowth = Color(0xFF64B596)
+    val NightGrowthInk = Color(0xFF74C4A5)
     val NightGrowthSoft = Color(0xFF1B2B25)
     val NightAmber = Color(0xFFD9A654)
     val NightAmberInk = Color(0xFFE0B46B)
@@ -110,6 +118,10 @@ data class MindNookColors(
     val amberInk: Color = amber,
     val alertInk: Color = alert,
     val mastery1: Color = primary,
+    val growthInk: Color = growth,
+    val active: Color = subtle,
+    val rule: Color = border,
+    val controlBorder: Color = border,
 ) {
     /** 按学科赋予克制的矿物主题色（前景色, 柔和浅底色）。 */
     fun subjectAccent(subjectId: String): Pair<Color, Color> = when (subjectId) {
@@ -126,7 +138,7 @@ data class MindNookColors(
 
     fun mineralForeground(tone: MineralTone): Color = when (tone) {
         MineralTone.ACCENT -> primary
-        MineralTone.JADE -> growth
+        MineralTone.JADE -> growthInk
         MineralTone.AMBER -> amberInk
         MineralTone.CINNABAR -> alertInk
     }
@@ -139,7 +151,7 @@ data class MindNookColors(
     }
 
     fun mineralForegroundByName(name: String): Color = when (name.lowercase()) {
-        "jade", "growth" -> growth
+        "jade", "growth" -> growthInk
         "amber", "in_progress" -> amberInk
         "cinnabar", "alert" -> alertInk
         "indigo", "purple" -> indigo
@@ -187,6 +199,10 @@ val PaperMindNookColors = MindNookColors(
     amberInk = MindNookPalette.PaperAmberInk,
     alertInk = MindNookPalette.PaperAlertInk,
     mastery1 = MindNookPalette.PaperMastery1,
+    growthInk = MindNookPalette.PaperGrowthInk,
+    active = MindNookPalette.PaperActive,
+    rule = MindNookPalette.PaperRule,
+    controlBorder = MindNookPalette.PaperControlBorder,
 )
 
 val NightMindNookColors = MindNookColors(
@@ -221,4 +237,8 @@ val NightMindNookColors = MindNookColors(
     amberInk = MindNookPalette.NightAmberInk,
     alertInk = MindNookPalette.NightAlertInk,
     mastery1 = MindNookPalette.NightMastery1,
+    growthInk = MindNookPalette.NightGrowthInk,
+    active = MindNookPalette.NightActive,
+    rule = MindNookPalette.NightRule,
+    controlBorder = MindNookPalette.NightControlBorder,
 )

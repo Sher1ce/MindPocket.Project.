@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.model.MasteryStatus
 import cn.mindnook.mobile.model.MasteryTransition
+import cn.mindnook.mobile.ui.theme.MindNookRadius
 import cn.mindnook.mobile.ui.theme.MindNookTheme
 
 /**
@@ -58,7 +59,7 @@ fun HairlineDivider(modifier: Modifier = Modifier) {
     HorizontalDivider(
         modifier = modifier,
         thickness = 0.5.dp,
-        color = MindNookTheme.colors.border,
+        color = MindNookTheme.colors.rule,
     )
 }
 
@@ -71,7 +72,7 @@ fun FocusSuggestionCard(
     val colors = MindNookTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(MindNookRadius.Card),
         color = colors.card,
         border = BorderStroke(1.5.dp, colors.primary),
     ) {
@@ -91,7 +92,7 @@ fun ApprovalFocusCard(
     val colors = MindNookTheme.colors
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(MindNookRadius.Card),
         color = colors.card,
         border = BorderStroke(1.dp, colors.border),
     ) {
@@ -129,6 +130,7 @@ fun MineralPill(
     val resolvedForeground = when (foreground) {
         colors.amber -> colors.amberInk
         colors.alert -> colors.alertInk
+        colors.growth -> colors.growthInk
         else -> foreground
     }
 
@@ -152,7 +154,7 @@ fun MineralPill(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(RoundedCornerShape(MindNookRadius.Chip))
                     .background(animatedBg)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center,
@@ -168,7 +170,7 @@ fun MineralPill(
     } else {
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(MindNookRadius.Chip))
                 .background(animatedBg)
                 .padding(horizontal = 9.dp, vertical = 4.dp),
             contentAlignment = Alignment.Center,
@@ -194,8 +196,8 @@ fun MasteryStatusPill(
         MasteryStatus.UNTOUCHED -> colors.textSecondary to colors.subtle
         MasteryStatus.SEEN -> colors.mastery1 to colors.primarySoft
         MasteryStatus.GUIDED -> colors.amberInk to colors.amberSoft
-        MasteryStatus.INDEPENDENT -> colors.growth to colors.growthSoft
-        MasteryStatus.STABLE -> colors.growth to colors.growthSoft
+        MasteryStatus.INDEPENDENT -> colors.growthInk to colors.growthSoft
+        MasteryStatus.STABLE -> colors.growthInk to colors.growthSoft
         MasteryStatus.CAN_TEACH -> colors.primary to colors.primarySoft
     }
     MineralPill(

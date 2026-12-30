@@ -3,6 +3,7 @@ package cn.mindnook.mobile.ui.theme
 import android.app.Activity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.darkColorScheme
@@ -18,6 +19,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import cn.mindnook.mobile.ui.components.LocalReducedMotion
 import cn.mindnook.mobile.ui.components.rememberSystemReducedMotion
@@ -88,10 +91,32 @@ private val NightMaterialScheme = darkColorScheme(
     outlineVariant = MindNookPalette.NightBorder,
 )
 
+/**
+ * MindNook 4 级圆角收敛体系（对齐 Opus 5.5 + Neon 规范）：
+ * - [Chip] 6.dp：矿物胶囊、状态标签、微徽章；
+ * - [Control] 10.dp：按钮、输入框、分段控件；
+ * - [Card] 16.dp：常规内容卡、焦点建议卡；
+ * - [Sheet] 28.dp：底部抽屉、对话框与大浮层。
+ */
+object MindNookRadius {
+    val Chip: Dp = 6.dp
+    val Control: Dp = 10.dp
+    val Card: Dp = 16.dp
+    val Sheet: Dp = 28.dp
+
+    val ChipShape: RoundedCornerShape = RoundedCornerShape(Chip)
+    val ControlShape: RoundedCornerShape = RoundedCornerShape(Control)
+    val CardShape: RoundedCornerShape = RoundedCornerShape(Card)
+    val SheetShape: RoundedCornerShape = RoundedCornerShape(Sheet)
+}
+
 object MindNookTheme {
     val colors: MindNookColors
         @Composable
         get() = LocalMindNookColors.current
+
+    val radius: MindNookRadius
+        get() = MindNookRadius
 }
 
 /**

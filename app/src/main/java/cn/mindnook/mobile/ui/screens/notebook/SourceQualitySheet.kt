@@ -62,7 +62,6 @@ import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.state.NotebookSourceItem
 import cn.mindnook.mobile.ui.state.SubjectSpace
 import cn.mindnook.mobile.ui.theme.MindNookTheme
@@ -80,7 +79,7 @@ data class NotebookQualityResolution(
 )
 
 /**
- * 轻量内存级质检状态库：让「来源」页的 `AI 质检` 数字徽点与弹窗修复状态实时联动。
+ * 轻量内存级资料自检状态库：让「来源」页的 `资料自检` 数字徽点与弹窗修复状态实时联动。
  */
 object SourceQualitySessionStore {
     private val _stateByNotebook = MutableStateFlow<Map<String, NotebookQualityResolution>>(emptyMap())
@@ -129,8 +128,8 @@ private fun parsePagesCount(pagesLabel: String): Int {
 }
 
 /**
- * 「AI 课程质检」轻量本地报告弹窗（书院纸墨 × 矿物四色）：
- * - 基于当前笔记本 `sources` 动态汇总 6 项质检：文件完整性 / 疑似重复资料 / 文字识别异常页 / 公式异常 / 章节覆盖 / 内容溯源；
+ * 「课程资料自检」轻量本地报告弹窗（书院纸墨 × 矿物四色）：
+ * - 基于当前笔记本 `sources` 动态汇总 6 项自检：文件完整性 / 疑似重复资料 / 文字识别异常页 / 公式异常 / 章节覆盖 / 内容溯源；
  * - 支持就地「确认合并重复资料」与「重新识别异常页」（600ms 轻快进度后标记已修复）。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -195,7 +194,7 @@ fun SourceQualitySheet(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "AI 课程资料质检",
+                        text = "课程资料自检",
                         style = MaterialTheme.typography.titleLarge,
                         color = colors.textPrimary,
                         maxLines = 1,
@@ -203,7 +202,7 @@ fun SourceQualitySheet(
                     )
                 }
                 MineralPill(
-                    text = "本地质检报告",
+                    text = "本地自检",
                     foreground = colors.primary,
                     background = colors.primarySoft,
                 )
@@ -273,7 +272,6 @@ fun SourceQualitySheet(
                 } else {
                     "全部 ${sources.size} 份文件头尾校验正常，无截断页或损坏附件。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 0),
             )
 
             // 2. 疑似重复资料（可交互折叠合并）
@@ -292,10 +290,9 @@ fun SourceQualitySheet(
                 },
                 summary = when {
                     sources.isEmpty() -> "暂无重复文件。"
-                    resolution.duplicateMerged -> "已就地折叠冗余副本，保留「$primaryTitle」高清主本，避免 AI 重复检索干扰。"
+                    resolution.duplicateMerged -> "已就地折叠冗余副本，保留「$primaryTitle」高清主本，避免重复检索干扰。"
                     else -> "发现「${primaryTitle}_副本.pdf」与主讲义正文重合度 92%，建议合并以减少冗余引用。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 1),
                 extraContent = if (sources.isNotEmpty()) {
                     {
                         AnimatedContent(
@@ -371,7 +368,6 @@ fun SourceQualitySheet(
                     resolution.ocrFixed -> "「${secondarySource?.title?.removeSuffix(".pdf") ?: primaryTitle}」p.$anomalyPage 已重新识别并校正，字符置信度提升至 98%。"
                     else -> "「${secondarySource?.title?.removeSuffix(".pdf") ?: primaryTitle}」p.$anomalyPage 边缘手写批注对比度偏低，2 处字符待重新识别。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 2),
                 extraContent = if (sources.isNotEmpty()) {
                     {
                         AnimatedContent(
@@ -477,7 +473,6 @@ fun SourceQualitySheet(
                     notebook.id == SubjectSpace.ID_ENGLISH -> "已校验音标、斜体词根与特殊符号编码，未发现乱码。"
                     else -> "已校验 ${sources.size * 7} 处行内公式与上下标结构，未发现乱码或缺失分式线。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 3),
             )
 
             // 5. 章节覆盖
@@ -497,10 +492,9 @@ fun SourceQualitySheet(
                 },
                 summary = when {
                     sources.isEmpty() -> "当前笔记本尚未建立章节来源映射。"
-                    hasUnchecked -> "已勾选 $checkedCount/${sources.size} 份资料，仍有 ${sources.size - checkedCount} 份未纳入 AI 参考范围。"
+                    hasUnchecked -> "已勾选 $checkedCount/${sources.size} 份资料，仍有 ${sources.size - checkedCount} 份未纳入参考范围。"
                     else -> "全部 ${sources.size} 份资料均已纳入参考，核心章节衔接完整无明显断层。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 4),
             )
 
             // 6. 内容溯源
@@ -511,11 +505,10 @@ fun SourceQualitySheet(
                 statusText = if (sources.isEmpty()) "待建立" else "可追溯",
                 tone = if (sources.isEmpty()) QualityCheckTone.WARNING else QualityCheckTone.PASS,
                 summary = if (sources.isEmpty()) {
-                    "资料入库后将自动建立原页码锚点，支持 AI 回复逐句溯源。"
+                    "资料入库后将自动建立原页码锚点，支持回答逐句溯源。"
                 } else {
-                    "已为 ${sources.size} 份资料建立页码溯源锚点（如 p.$anchorPage），AI 讲解与错题可直跳出处。"
+                    "已为 ${sources.size} 份资料建立页码溯源锚点（如 p.$anchorPage），讲解与错题可直跳出处。"
                 },
-                modifier = Modifier.mnStaggerEnter(index = 5),
             )
 
             HairlineDivider()
@@ -526,7 +519,7 @@ fun SourceQualitySheet(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "本地质检报告 · 离线基于当前资料动态汇总",
+                    text = "本地自检 · 离线基于当前资料动态汇总",
                     style = MaterialTheme.typography.labelSmall,
                     color = colors.textSecondary,
                     maxLines = 1,
@@ -653,7 +646,7 @@ private fun QualityCheckItemCard(
 }
 
 /**
- * 供 `NotebookSourcesTab` 顶部资料摘要栏使用的克制「AI 质检」徽章按钮（带待处理数字点）。
+ * 供 `NotebookSourcesTab` 顶部资料摘要栏使用的克制「资料自检」徽章按钮（带待处理数字点）。
  */
 @Composable
 fun SourceQualityBadgeButton(
@@ -688,7 +681,7 @@ fun SourceQualityBadgeButton(
             .mnPressScale(pressedScale = 0.96f, onClick = onClick),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
         ) {
@@ -699,7 +692,7 @@ fun SourceQualityBadgeButton(
                 modifier = Modifier.size(13.dp),
             )
             Text(
-                text = "AI 质检",
+                text = "资料自检",
                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = fgColor,
                 maxLines = 1,

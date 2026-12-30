@@ -812,7 +812,7 @@ fun AntiFalseMasteryCard(
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = "同样答对 1 道题，MindNook 凭过程证据区分真假学会",
+                            text = "同样答对 1 道题，MindPocket 凭过程证据区分真假学会",
                             style = MaterialTheme.typography.labelSmall,
                             color = colors.textSecondary,
                         )
@@ -919,7 +919,7 @@ fun AntiFalseMasteryCard(
                                 color = colors.textSecondary,
                             )
                             MineralPill(
-                                text = "MindNook：${item.verdictLabel}",
+                                text = "MindPocket：${item.verdictLabel}",
                                 foreground = fg,
                                 background = bg,
                             )

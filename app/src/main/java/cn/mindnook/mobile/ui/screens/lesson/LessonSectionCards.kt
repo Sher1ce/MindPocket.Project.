@@ -1,5 +1,6 @@
 package cn.mindnook.mobile.ui.screens.lesson
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ fun LessonRequirementStatusBar(
             Surface(
                 color = colors.growthSoft,
                 shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(14.dp))
@@ -70,6 +72,7 @@ fun LessonRequirementStatusBar(
             Surface(
                 color = colors.card,
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(16.dp))
@@ -106,6 +109,7 @@ fun LessonCoreObjectivesCard(objectives: List<String>) {
     Surface(
         color = colors.card,
         shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, colors.border),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -129,6 +133,7 @@ fun LessonFormulaSection(lecture: DetailedLectureData) {
         Surface(
             color = colors.primarySoft,
             shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, colors.border),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
@@ -144,6 +149,7 @@ fun LessonFormulaSection(lecture: DetailedLectureData) {
         Surface(
             color = colors.card,
             shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, colors.border),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -167,6 +173,7 @@ fun LessonPitfallsSection(pitfalls: List<String>) {
         Surface(
             color = colors.alertSoft,
             shape = RoundedCornerShape(18.dp),
+            border = BorderStroke(1.dp, colors.border),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
@@ -213,6 +220,7 @@ fun LessonChapterNavBar(
             Surface(
                 color = colors.card,
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))
@@ -237,6 +245,7 @@ fun LessonChapterNavBar(
             Surface(
                 color = colors.primarySoft,
                 shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, colors.border),
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(16.dp))

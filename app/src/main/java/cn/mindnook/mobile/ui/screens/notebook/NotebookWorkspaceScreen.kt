@@ -3,7 +3,6 @@ package cn.mindnook.mobile.ui.screens.notebook
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,10 +18,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -49,7 +51,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.data.network.DataResult
 import cn.mindnook.mobile.data.repository.MindNookRepository
-import cn.mindnook.mobile.ui.components.FloatingCapsuleToast
+import cn.mindnook.mobile.ui.components.LocalMindNookToast
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.HardwareActionBridge
 import cn.mindnook.mobile.ui.components.MindNookShimmerCard
@@ -59,7 +61,6 @@ import cn.mindnook.mobile.ui.screens.chat.ChatViewModel
 import cn.mindnook.mobile.ui.screens.qa.LearnerPortraitSheet
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.theme.MindNookTheme
-import cn.mindnook.mobile.ui.theme.mindNookCanvasBackground
 
 /**
  * 全屏「单本笔记本工作台」（隐藏底部 3 Tab）：
@@ -81,7 +82,7 @@ fun NotebookWorkspaceScreen(
     modifier: Modifier = Modifier,
 ) {
     val colors = MindNookTheme.colors
-    var floatingToastMessage by remember { mutableStateOf<String?>(null) }
+    val toast = LocalMindNookToast.current
     val profile by LocalLearningPrefs.state.collectAsState()
     val notebook = profile.notebookById(notebookId)
     val sources = profile.sourcesForNotebook(notebook.id)
@@ -96,6 +97,7 @@ fun NotebookWorkspaceScreen(
     var promptTriggerId by remember(notebookId) { mutableIntStateOf(0) }
     var showPortraitSheet by remember { mutableStateOf(false) }
     var showReverseTeachingSheet by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
 
     var backendSyncTrigger by remember(notebookId) { mutableIntStateOf(0) }
     var isSyncingBackend by remember(notebookId) { mutableStateOf(false) }
@@ -146,16 +148,8 @@ fun NotebookWorkspaceScreen(
         isSyncingBackend = false
     }
 
-    LaunchedEffect(hardware.hardwareStatusText) {
-        hardware.hardwareStatusText?.let { msg ->
-            floatingToastMessage = msg
-        }
-    }
-
     Box(
-        modifier = modifier
-            .fillMaxSize()
-            .mindNookCanvasBackground(),
+        modifier = modifier.fillMaxSize(),
     ) {
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -170,7 +164,7 @@ fun NotebookWorkspaceScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 4.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+                        .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     IconButton(onClick = onBack) {
@@ -188,38 +182,48 @@ fun NotebookWorkspaceScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
                     )
-                    Surface(
-                        color = colors.amberSoft,
-                        shape = RoundedCornerShape(999.dp),
-                        border = BorderStroke(0.75.dp, colors.amber.copy(alpha = 0.28f)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .mnPressScale(pressedScale = 0.96f) { showReverseTeachingSheet = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.RecordVoiceOver,
-                                contentDescription = null,
-                                tint = colors.amberInk,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Text(
-                                text = "反向教学",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                                color = colors.amberInk,
-                            )
-                        }
-                    }
                     IconButton(onClick = { showPortraitSheet = true }) {
                         Icon(
                             imageVector = Icons.Rounded.Person,
                             contentDescription = "本笔记本学习画像",
                             tint = colors.primary,
                         )
+                    }
+                    Box {
+                        IconButton(onClick = { showMoreMenu = true }) {
+                            Icon(
+                                imageVector = Icons.Rounded.MoreVert,
+                                contentDescription = "更多操作",
+                                tint = colors.textSecondary,
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = showMoreMenu,
+                            onDismissRequest = { showMoreMenu = false },
+                            containerColor = colors.card,
+                        ) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "讲给我听",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = colors.textPrimary,
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.RecordVoiceOver,
+                                        contentDescription = null,
+                                        tint = colors.amberInk,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showReverseTeachingSheet = true
+                                },
+                            )
+                        }
                     }
                 }
 
@@ -289,7 +293,7 @@ fun NotebookWorkspaceScreen(
                         repository.updateRuntimeConfig(useRealBackend = false)
                         backendErrorMessage = null
                         chatViewModel.refresh()
-                        floatingToastMessage = "已临时切回本地演示模式"
+                        toast.show("已临时切回本地演示模式")
                     },
                 )
             }
@@ -324,7 +328,7 @@ fun NotebookWorkspaceScreen(
                             promptTriggerId = promptTriggerId,
                             onJumpToSources = { activeTab = 0 },
                             onOpenLecture = onOpenLecture,
-                            onNoteSavedToast = { msg -> floatingToastMessage = msg },
+                            onNoteSavedToast = { msg -> toast.show(msg) },
                         )
 
                         else -> NotebookNotesCoursesTab(
@@ -343,7 +347,8 @@ fun NotebookWorkspaceScreen(
                                 promptTriggerId += 1
                                 activeTab = 1
                             },
-                            onShowToast = { msg -> floatingToastMessage = msg },
+                            onShowToast = { msg -> toast.show(msg) },
+                            repository = repository,
                         )
                     }
                 }
@@ -351,10 +356,6 @@ fun NotebookWorkspaceScreen(
         }
     }
 
-        FloatingCapsuleToast(
-            message = floatingToastMessage,
-            onDismiss = { floatingToastMessage = null },
-        )
     }
 
     if (showPortraitSheet) {
@@ -367,9 +368,10 @@ fun NotebookWorkspaceScreen(
     if (showReverseTeachingSheet) {
         ReverseTeachingSheet(
             initialTopicId = defaultReverseTeachingTopicForNotebook(notebook.id),
+            repository = repository,
             onDismiss = { showReverseTeachingSheet = false },
             onCompleted = { eval ->
-                floatingToastMessage = "反向教学已记录：${eval.topicTitle}（${eval.verdict.label}）"
+                toast.show("「讲给我听」已记录：${eval.topicTitle}（${eval.verdict.label}）")
             },
         )
     }

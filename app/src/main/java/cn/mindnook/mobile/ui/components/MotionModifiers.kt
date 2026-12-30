@@ -1,6 +1,9 @@
 package cn.mindnook.mobile.ui.components
 
+import android.os.Build
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import android.view.View
 import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -40,8 +43,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
@@ -74,17 +80,77 @@ fun rememberSystemReducedMotion(): Boolean {
 fun isReducedMotionEnabled(): Boolean = LocalReducedMotion.current || rememberSystemReducedMotion()
 
 /**
+ * MindNook 统一克制触感反馈封装（基于 `LocalHapticFeedback.current` 与 `HapticFeedbackType`）：
+ * - [tap]：轻盈点击确认（按钮、卡片、胶囊按压）；
+ * - [selection]：导航 Tab / 选项切换的细微刻度感；
+ * - [confirm]：保存、记忆写入、任务完成等正向确认；
+ * - [warning]：报错、拦截、危险操作前的克制警示。
+ */
+class MindNookHaptics(
+    private val hapticFeedback: HapticFeedback,
+    private val view: View? = null,
+) {
+    /** 轻盈点击触感。 */
+    fun tap() {
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+    }
+
+    /** 导航 Tab / 分段控件切换的细微刻度触感。 */
+    fun selection() {
+        val host = view
+        if (host != null && !host.isInEditMode) {
+            host.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        } else {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    /** 保存、完成、记入记忆等正向确认触感。 */
+    fun confirm() {
+        val host = view
+        if (host != null && !host.isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            host.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+        } else {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+    }
+
+    /** 错误、拦截、破坏性操作前的克制警示触感。 */
+    fun warning() {
+        val host = view
+        if (host != null && !host.isInEditMode && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            host.performHapticFeedback(HapticFeedbackConstants.REJECT)
+        } else {
+            hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
+    }
+}
+
+/** 获取当前组合树绑定好的 [MindNookHaptics] 实例。 */
+@Composable
+fun rememberMindNookHaptics(): MindNookHaptics {
+    val hapticFeedback = LocalHapticFeedback.current
+    val view = LocalView.current
+    return remember(hapticFeedback, view) {
+        MindNookHaptics(hapticFeedback = hapticFeedback, view = view)
+    }
+}
+
+/**
  * 书院纸墨弹性按压回弹修饰符（复合层 60fps）：
  * - 按下时平滑缩放到 [pressedScale]（默认 0.97f）；
  * - 松手使用克制的弹簧回弹 `spring(dampingRatio = 0.72f, stiffness = 500f)`，跟手不夸张；
+ * - 默认触发极克制的 [MindNookHaptics.tap] 触感反馈，可通过 [hapticEnabled] 按需关闭；
  * - 显式声明 `role = Role.Button` 提升无障碍朗读语义。
  */
 fun Modifier.mnPressScale(
     enabled: Boolean = true,
     pressedScale: Float = 0.97f,
+    hapticEnabled: Boolean = true,
     onClick: () -> Unit,
 ): Modifier = composed {
     val interactionSource = remember { MutableInteractionSource() }
+    val haptics = rememberMindNookHaptics()
     this
         .mnPressScale(
             interactionSource = interactionSource,
@@ -95,7 +161,10 @@ fun Modifier.mnPressScale(
             indication = null,
             enabled = enabled,
             role = Role.Button,
-            onClick = onClick,
+            onClick = {
+                if (hapticEnabled) haptics.tap()
+                onClick()
+            },
         )
 }
 

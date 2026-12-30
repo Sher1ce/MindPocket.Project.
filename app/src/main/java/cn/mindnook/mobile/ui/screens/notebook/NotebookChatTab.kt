@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,10 +39,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +53,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import cn.mindnook.mobile.data.network.JsonConfig
 import cn.mindnook.mobile.model.ChatMessage
 import cn.mindnook.mobile.model.CitationRef
 import cn.mindnook.mobile.model.DrillGrade
@@ -59,22 +63,29 @@ import cn.mindnook.mobile.ui.components.CitationQuoteSheet
 import cn.mindnook.mobile.ui.components.DrillCardView
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.HardwareActionBridge
+import cn.mindnook.mobile.ui.components.LocalMindNookToast
 import cn.mindnook.mobile.ui.components.RichLearningText
+import cn.mindnook.mobile.ui.components.ToastTone
 import cn.mindnook.mobile.ui.components.mnPressScale
 import cn.mindnook.mobile.ui.screens.chat.ChatViewModel
 import cn.mindnook.mobile.ui.screens.chat.SlashSkillMenu
 import cn.mindnook.mobile.ui.screens.lesson.LessonCatalogData
+import cn.mindnook.mobile.ui.screens.qa.HelpLevelSelectorBar
 import cn.mindnook.mobile.ui.screens.qa.QaInputCapsuleBar
 import cn.mindnook.mobile.ui.screens.qa.QaUserBubble
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.NotebookSourceItem
 import cn.mindnook.mobile.ui.state.SubjectSpace
 import cn.mindnook.mobile.ui.theme.MindNookTheme
+import kotlinx.serialization.encodeToString
+
+private const val BOTTOM_ANCHOR_KEY = "notebook_chat_bottom_anchor"
 
 /**
  * 笔记本工作台 · 页签 2「对话（Chat）」：
  * - 严格按 `notebook.id` 物理隔离每本笔记本的对话历史，彻底杜绝跨学科串台；
- * - 无历史消息时展示清爽的本学科空对话欢迎态 + 2 个本学科快捷提问胶囊；
+ * - 用户消息纯净发送，不再往 `user.content` 硬拼画像或上下文前缀（统一由 ViewModel 注入 system message）；
+ * - 流式输出仅在底部时自动吸附，用户上滑立即停止强制拉底，支持生成中一键停止；
  * - 顶部保留来源范围与当前章节切换胶囊，底部留足防裁切内边距。
  */
 @Composable
@@ -92,18 +103,23 @@ fun NotebookChatTab(
     modifier: Modifier = Modifier,
 ) {
     val colors = MindNookTheme.colors
+    val toast = LocalMindNookToast.current
     val listState = rememberLazyListState()
 
     val messagesMap by viewModel.messagesByNotebook.collectAsState()
     val stageMap by viewModel.streamingStageByNotebook.collectAsState()
+    val streamingNotebooks by viewModel.streamingNotebooks.collectAsState()
     val activeSkill by viewModel.activeSkill.collectAsState()
+    val selectedHelpLevel by viewModel.selectedHelpLevel.collectAsState()
     val drillGrades by viewModel.drillGrades.collectAsState()
     val submittingDrills by viewModel.submittingDrillIds.collectAsState()
     val viewModelToast by viewModel.toastMessage.collectAsState()
+    val memoryToastEvent by viewModel.memoryToastEvent.collectAsState()
     val profile by LocalLearningPrefs.state.collectAsState()
 
     val messages = messagesMap[notebook.id].orEmpty()
     val streamingStage = stageMap[notebook.id]
+    val isStreaming = notebook.id in streamingNotebooks
 
     val chapters = remember(notebook.id) {
         LessonCatalogData.chaptersForSubject(notebook.id, EnglishStage.CET6)
@@ -114,36 +130,72 @@ fun NotebookChatTab(
     }
     val currentChapterTitle = chapters.firstOrNull { it.first == currentChapterKey }?.second
 
-    var inputText by remember(notebook.id, initialPrompt) {
+    var inputText by rememberSaveable(notebook.id, initialPrompt) {
         mutableStateOf(if (autoSendInitialPrompt) "" else initialPrompt.orEmpty())
     }
+    var savedMessagesBackupJson by rememberSaveable(notebook.id) { mutableStateOf("") }
+    var lastHandledAutoPromptKey by rememberSaveable(notebook.id) { mutableStateOf<String?>(null) }
     var showSlashMenu by remember { mutableStateOf(false) }
     var showChapterPicker by remember { mutableStateOf(false) }
     var activeCitation by remember { mutableStateOf<CitationRef?>(null) }
     val savedNoteMessageIds = remember(notebook.id) { mutableStateListOf<String>() }
 
-    fun sendWithNotebookContext(rawPrompt: String) {
+    // 智能吸底控制：已在底部才吸附，用户手指上滑立即停止强制拉底
+    var shouldStickToBottom by remember(notebook.id) { mutableStateOf(true) }
+    val isUserDragging by listState.interactionSource.collectIsDraggedAsState()
+    val isAtBottom by remember(listState) {
+        derivedStateOf {
+            val layoutInfo = listState.layoutInfo
+            val total = layoutInfo.totalItemsCount
+            if (total == 0) {
+                true
+            } else {
+                val lastVisible = layoutInfo.visibleItemsInfo.lastOrNull()
+                lastVisible != null && (lastVisible.key == BOTTOM_ANCHOR_KEY || lastVisible.index >= total - 1)
+            }
+        }
+    }
+
+    LaunchedEffect(isUserDragging, isAtBottom) {
+        if (isUserDragging) {
+            shouldStickToBottom = isAtBottom
+        } else if (isAtBottom) {
+            shouldStickToBottom = true
+        }
+    }
+
+    fun sendNotebookMessage(rawPrompt: String) {
         val clean = rawPrompt.trim()
         if (clean.isEmpty()) return
-        val toSend = if (clean.startsWith("【当前笔记本：")) {
-            clean
-        } else {
-            val chapterHint = currentChapterTitle?.let { "当前讨论章节：$it" }
-            val prefix = LocalLearningPrefs.state.value.buildContextPrefix(
-                extraRequirement = chapterHint,
-                notebookId = notebook.id,
-            )
-            "$prefix$clean"
-        }
+        shouldStickToBottom = true
         viewModel.sendMessageForNotebook(
             notebook = notebook,
-            rawContent = toSend,
+            rawContent = clean,
             checkedDocumentIds = checkedSources.map { it.id },
+            checkedSourceTitles = checkedSources.map { it.title },
+            currentChapterTitle = currentChapterTitle,
         )
     }
 
+    // 旋转/配置恢复：若 ViewModel 重建为空则从可保存快照中恢复当前本子历史
     LaunchedEffect(notebook.id) {
+        if (messagesMap[notebook.id].isNullOrEmpty() && savedMessagesBackupJson.isNotBlank()) {
+            val restored = runCatching {
+                JsonConfig.instance.decodeFromString<List<ChatMessage>>(savedMessagesBackupJson)
+            }.getOrDefault(emptyList())
+            if (restored.isNotEmpty()) {
+                viewModel.restoreMessagesIfEmpty(notebook.id, restored)
+            }
+        }
         viewModel.ensureNotebookInitialized(notebook)
+    }
+
+    LaunchedEffect(messages, isStreaming) {
+        if (!isStreaming && messages.isNotEmpty()) {
+            runCatching {
+                savedMessagesBackupJson = JsonConfig.instance.encodeToString(messages.takeLast(30))
+            }
+        }
     }
 
     LaunchedEffect(viewModelToast) {
@@ -153,16 +205,37 @@ fun NotebookChatTab(
         }
     }
 
+    LaunchedEffect(memoryToastEvent) {
+        memoryToastEvent?.let { event ->
+            toast.show(
+                message = event.message,
+                tone = event.tone ?: ToastTone.Memory,
+                actionLabel = event.actionLabel,
+                onAction = event.onAction,
+            )
+            viewModel.clearMemoryToastEvent()
+        }
+    }
+
     val lastMessageLength = messages.lastOrNull()?.content?.length ?: 0
-    LaunchedEffect(messages.size, lastMessageLength) {
-        if (messages.isNotEmpty()) {
-            listState.animateScrollToItem(messages.lastIndex)
+    LaunchedEffect(messages.size, lastMessageLength, streamingStage) {
+        if (messages.isNotEmpty() && shouldStickToBottom && !isUserDragging) {
+            val targetIndex = (listState.layoutInfo.totalItemsCount - 1).coerceAtLeast(0)
+            if (isStreaming) {
+                listState.scrollToItem(targetIndex)
+            } else {
+                listState.animateScrollToItem(targetIndex)
+            }
         }
     }
 
     LaunchedEffect(notebook.id, initialPrompt, autoSendInitialPrompt, promptTriggerId) {
         if (autoSendInitialPrompt && !initialPrompt.isNullOrBlank()) {
-            sendWithNotebookContext(initialPrompt)
+            val triggerKey = "${notebook.id}:$promptTriggerId:$initialPrompt"
+            if (lastHandledAutoPromptKey != triggerKey) {
+                lastHandledAutoPromptKey = triggerKey
+                sendNotebookMessage(initialPrompt)
+            }
         }
     }
 
@@ -264,7 +337,7 @@ fun NotebookChatTab(
                 NotebookEmptyChatWelcome(
                     notebook = notebook,
                     checkedCount = checkedSources.size,
-                    onPickQuickPrompt = ::sendWithNotebookContext,
+                    onPickQuickPrompt = ::sendNotebookMessage,
                 )
             } else {
                 LazyColumn(
@@ -322,13 +395,17 @@ fun NotebookChatTab(
                     }
 
                     streamingStage?.let { stageText ->
-                        item {
+                        item(key = "streaming_stage") {
                             Text(
                                 text = stageText,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = colors.primary,
                             )
                         }
+                    }
+
+                    item(key = BOTTOM_ANCHOR_KEY) {
+                        Spacer(Modifier.height(1.dp))
                     }
                 }
             }
@@ -352,6 +429,11 @@ fun NotebookChatTab(
                     },
                 )
             }
+            HelpLevelSelectorBar(
+                selected = selectedHelpLevel,
+                onSelected = viewModel::setHelpLevel,
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp),
+            )
             QaInputCapsuleBar(
                 text = inputText,
                 placeholder = "在「${notebook.subjectType}」中提问…",
@@ -368,8 +450,10 @@ fun NotebookChatTab(
                     val pending = inputText
                     inputText = ""
                     showSlashMenu = false
-                    sendWithNotebookContext(pending)
+                    sendNotebookMessage(pending)
                 },
+                isStreaming = isStreaming,
+                onStop = { viewModel.cancelStreaming(notebook.id) },
             )
         }
     }

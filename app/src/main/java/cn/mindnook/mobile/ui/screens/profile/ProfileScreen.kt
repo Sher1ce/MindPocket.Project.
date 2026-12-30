@@ -1,6 +1,7 @@
 package cn.mindnook.mobile.ui.screens.profile
 
 import android.content.Context
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -8,11 +9,21 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.StickyNote2
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.rounded.Slideshow
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -25,6 +36,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -39,28 +51,27 @@ import cn.mindnook.mobile.data.mock.SubjectArchiveGroup
 import cn.mindnook.mobile.data.network.DataResult
 import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.AuthStatus
+import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.HardwareActionBridge
 import cn.mindnook.mobile.ui.components.mnStaggerEnter
-import cn.mindnook.mobile.ui.screens.lesson.LessonRequirementBottomSheet
 import cn.mindnook.mobile.ui.screens.notebook.FlashcardDeckSheet
 import cn.mindnook.mobile.ui.screens.notebook.StudioContentGenerator
 import cn.mindnook.mobile.ui.screens.qa.LearnerPortraitSheet
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.theme.MindNookTheme
-import cn.mindnook.mobile.ui.theme.mindNookCanvasBackground
 import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * 聚合式个人中心 Tab 3「我的」（书院纸墨 × 矿物四色）：
- * 1. 顶部轻氛围个人档案头 + 右上角「主题 / 设置」；
- * 2. 核心聚合大卡「我的学习」（4 列图标 + 4 列真实数字 + 底部错题提醒条）；
- * 3. 松烟黛青横幅卡「MindNook 学习报告」（直达六维认知雷达、六档掌握分布与防假性掌握报告底栏）；
- * 4. 「更多服务」2×4 工具网格（8 个高频真实可用入口）；
- * - 「设置与关于」内置一级可见入口「连接与模型」，并保留版本号 5 连点快捷调试入口。
+ * 个人中心 Tab 3「我的」（书院纸墨 × 矿物四色 · 减法重构）：
+ * 1. 顶部轻氛围个人档案头；
+ * 2. 核心聚合卡「我的学习」（真实数据 + 错题提醒）；
+ * 3. 「学习档案」分组列表：`记得的事`（带记忆数量）、`学习报告`、`已存笔记`；
+ * 4. 「设置」分组列表：`连接与模型`、`演示模式`开关、`深浅主题`、`关于`。
  */
+@Suppress("UNUSED_PARAMETER")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfileScreen(
@@ -80,20 +91,21 @@ fun ProfileScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val localProfile by LocalLearningPrefs.state.collectAsState()
+    val runtimeConfig by AppConfig.configFlow.collectAsState()
+    val memoryVersion by repository.localMemoryEngine.version.collectAsState()
 
     var authStatus by remember { mutableStateOf<AuthStatus?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var statusBannerError by remember { mutableStateOf<String?>(null) }
     var archives by remember { mutableStateOf(MockDesignFixtures.subjectArchives()) }
+    var demoModeEnabled by remember { mutableStateOf(ProfileDemoModePrefs.isEnabled(context)) }
 
+    var showMemorySheet by remember { mutableStateOf(false) }
     var showPortraitSheet by remember { mutableStateOf(false) }
     var showMistakesSheet by remember { mutableStateOf(false) }
     var showFlashcardsSheet by remember { mutableStateOf(false) }
     var showNotesSheet by remember { mutableStateOf(false) }
     var showStudyReportSheet by remember { mutableStateOf(false) }
-    var showLessonReqSheet by remember { mutableStateOf(false) }
-    var showImportPickerSheet by remember { mutableStateOf(false) }
-    var showFeedbackSheet by remember { mutableStateOf(false) }
     var showLoginSheet by remember { mutableStateOf(false) }
     var showSettingsSheet by remember { mutableStateOf(false) }
     var settingsFocusAbout by remember { mutableStateOf(false) }
@@ -128,25 +140,37 @@ fun ProfileScreen(
     }
 
     val isAuthenticated = authStatus?.authenticated == true
-    val runtimeConfig by AppConfig.configFlow.collectAsState()
     val notebooks = localProfile.subjectSpaces
     val notebookNames = remember(notebooks) { notebooks.associate { it.id to it.name } }
 
-    // 汇总全部笔记本的错题与考前提醒
+    // 实时统计当前模式下的本地 AI 记忆条目数（IO 线程查询，随 localMemoryEngine.version 自动刷新）
+    val memoryCount by produceState(
+        initialValue = 0,
+        key1 = memoryVersion,
+        key2 = runtimeConfig.connectionMode,
+    ) {
+        value = withContext(Dispatchers.IO) {
+            runCatching {
+                repository.localMemoryEngine.list(
+                    profileMode = runtimeConfig.connectionMode,
+                ).size
+            }.getOrDefault(0)
+        }
+    }
+
     val aggregatedMistakes = remember(localProfile, archives, notebooks) {
         buildAggregatedMistakes(localProfile, archives)
     }
 
-    // 找出待复盘最多的笔记本用于底部胶囊提醒条
     val topReminderTarget = remember(aggregatedMistakes, notebooks, localProfile.activeSubjectSpaceId) {
         val grouped = aggregatedMistakes.groupBy { it.notebookId }
         val topEntry = grouped.maxByOrNull { it.value.size }
         if (topEntry != null && topEntry.value.isNotEmpty()) {
             val nb = notebooks.firstOrNull { it.id == topEntry.key }
             val shortName = nb?.subjectType ?: nb?.name ?: "当前学科"
-            topEntry.key to "💡 ${shortName}还有 ${topEntry.value.size} 道薄弱点待复盘，点击立刻巩固"
+            topEntry.key to "${shortName}还有 ${topEntry.value.size} 道薄弱点待复盘，点击立刻巩固"
         } else {
-            localProfile.activeSubjectSpaceId to "💡 当前错题已清空，点击继续推进下一节精讲"
+            localProfile.activeSubjectSpaceId to "当前错题已清空，点击继续推进下一节精讲"
         }
     }
 
@@ -170,7 +194,7 @@ fun ProfileScreen(
     val connectionModeBadge = when (runtimeConfig.connectionMode) {
         ConnectionMode.MOCK -> "离线演示"
         ConnectionMode.DIRECT_LLM -> "直连模型"
-        ConnectionMode.BACKEND -> "MindNook 后端"
+        ConnectionMode.BACKEND -> "配套后端"
     }
     val connectionModeSummary = when (runtimeConfig.connectionMode) {
         ConnectionMode.MOCK -> "本地开箱可用 · 点击切换直连模型或自建后端"
@@ -202,13 +226,11 @@ fun ProfileScreen(
     }
 
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .mindNookCanvasBackground(),
+        modifier = modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 36.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
-        // 1. 顶部轻氛围个人档案头（书院纸墨过渡，暗色纯沉墨）
+        // 1. 顶部轻氛围个人档案头
         item {
             ProfileAtmosphereHeader(
                 displayName = displayName,
@@ -243,7 +265,7 @@ fun ProfileScreen(
                         Text(
                             text = "连接提示：$err",
                             style = MaterialTheme.typography.bodySmall,
-                            color = colors.alert,
+                            color = colors.alertInk,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = ::loadProfile) {
@@ -273,38 +295,125 @@ fun ProfileScreen(
             )
         }
 
-        // 3. 视觉亮点横幅卡：「MindNook 学习报告」
+        // 3. 分组列表一：「学习档案」（记得的事 / 学习报告 / 已存笔记）
         item {
-            StudyReportBannerCard(
-                onClick = { showStudyReportSheet = true },
+            ProfileGroupedSectionCard(
+                title = "学习档案",
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
                     .mnStaggerEnter(1),
-            )
+            ) {
+                ProfileGroupedRow(
+                    icon = Icons.Rounded.Bookmark,
+                    iconTint = colors.primary,
+                    iconBg = colors.primarySoft,
+                    title = "记得的事",
+                    subtitle = "管理 AI 记住的偏好、易错点与已攻克内容",
+                    trailingCount = "$memoryCount",
+                    onClick = { showMemorySheet = true },
+                )
+                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileGroupedRow(
+                    icon = Icons.Rounded.AutoGraph,
+                    iconTint = colors.growth,
+                    iconBg = colors.growthSoft,
+                    title = "学习报告",
+                    subtitle = "查看这周的学习记录与各科掌握进展",
+                    onClick = { showStudyReportSheet = true },
+                )
+                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileGroupedRow(
+                    icon = Icons.AutoMirrored.Rounded.StickyNote2,
+                    iconTint = colors.amberInk,
+                    iconBg = colors.amberSoft,
+                    title = "已存笔记",
+                    subtitle = "集中回顾所有笔记本沉淀的干货笔记",
+                    trailingCount = "${localProfile.notebookNotes.size}",
+                    onClick = { showNotesSheet = true },
+                )
+            }
         }
 
-        // 4. 「更多服务」4 列清爽工具网格
+        // 4. 分组列表二：「设置」（连接与模型 / 演示模式 / 深浅主题 / 关于）
         item {
-            MoreServicesGridCard(
-                onPhotoQa = onOpenPhotoQa,
-                onImportMaterial = { showImportPickerSheet = true },
-                onLessonPreference = { showLessonReqSheet = true },
-                onCommunityDiscover = onOpenDiscover,
-                onLearningGoals = { showPortraitSheet = true },
-                onClearCache = ::performClearCache,
-                onFeedback = { showFeedbackSheet = true },
-                onAboutUs = {
-                    settingsFocusAbout = true
-                    showSettingsSheet = true
-                },
+            ProfileGroupedSectionCard(
+                title = "设置",
                 modifier = Modifier
                     .padding(horizontal = 20.dp)
                     .mnStaggerEnter(2),
-            )
+            ) {
+                ProfileGroupedRow(
+                    icon = Icons.Rounded.Hub,
+                    iconTint = colors.primary,
+                    iconBg = colors.primarySoft,
+                    title = "连接与模型",
+                    subtitle = connectionModeSummary,
+                    trailingBadge = connectionModeBadge,
+                    onClick = {
+                        expandMockDebugOnOpen = false
+                        showConnectionSheet = true
+                    },
+                )
+                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileGroupedToggleRow(
+                    icon = Icons.Rounded.Slideshow,
+                    iconTint = colors.amberInk,
+                    iconBg = colors.amberSoft,
+                    title = "演示模式",
+                    subtitle = if (demoModeEnabled) "已在学习报告顶部展示示例对比卡" else "开启后在学习报告展示路演示例卡",
+                    checked = demoModeEnabled,
+                    onCheckedChange = { enabled ->
+                        demoModeEnabled = enabled
+                        ProfileDemoModePrefs.setEnabled(context, enabled)
+                        onShowToast(if (enabled) "已开启演示模式" else "已关闭演示模式")
+                    },
+                )
+                AnimatedVisibility(
+                    visible = demoModeEnabled || runtimeConfig.connectionMode == ConnectionMode.MOCK,
+                ) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                        MockDemoMemoryActionPanel(
+                            repository = repository,
+                            onFeedback = onShowToast,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                        )
+                    }
+                }
+                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileGroupedRow(
+                    icon = if (isNightTheme) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                    iconTint = colors.indigo,
+                    iconBg = colors.indigoSoft,
+                    title = "深浅主题",
+                    subtitle = if (isNightTheme) "当前：沉墨夜读" else "当前：书院纸墨",
+                    onClick = onToggleTheme,
+                )
+                HairlineDivider(modifier = Modifier.padding(horizontal = 16.dp))
+                ProfileGroupedRow(
+                    icon = Icons.Rounded.Info,
+                    iconTint = colors.textSecondary,
+                    iconBg = colors.subtle,
+                    title = "关于",
+                    subtitle = "账号管理、清理缓存与版本信息",
+                    onClick = {
+                        settingsFocusAbout = true
+                        showSettingsSheet = true
+                    },
+                )
+            }
         }
     }
 
-    // 各类真实交互底栏
+    // 「记得的事」AI 记忆管理底栏
+    if (showMemorySheet) {
+        MemoryManagerSheet(
+            repository = repository,
+            notebookNames = notebookNames,
+            onDismiss = { showMemorySheet = false },
+        )
+    }
+
     if (showPortraitSheet) {
         LearnerPortraitSheet(
             repository = repository,
@@ -343,38 +452,9 @@ fun ProfileScreen(
         StudyReportSheet(
             localProfile = localProfile,
             archives = archives,
+            demoModeEnabled = demoModeEnabled,
             onOpenNotebook = { nbId, tab -> onOpenNotebook(nbId, tab, null, false) },
             onDismiss = { showStudyReportSheet = false },
-        )
-    }
-
-    if (showLessonReqSheet) {
-        LessonRequirementBottomSheet(
-            initialRequirement = localProfile.defaultLessonRequirement,
-            onSave = { req ->
-                LocalLearningPrefs.saveDefaultLessonRequirement(req)
-                showLessonReqSheet = false
-                onShowToast(if (req.isBlank()) "已清空默认讲解偏好" else "已保存默认讲解偏好")
-            },
-            onDismiss = { showLessonReqSheet = false },
-        )
-    }
-
-    if (showImportPickerSheet) {
-        ImportNotebookPickerSheet(
-            notebooks = notebooks,
-            onSelectNotebook = { nb ->
-                LocalLearningPrefs.selectSubjectSpace(nb.id)
-                hardware.onRequestFileUpload()
-            },
-            onDismiss = { showImportPickerSheet = false },
-        )
-    }
-
-    if (showFeedbackSheet) {
-        FeedbackBottomSheet(
-            onSubmit = { onShowToast("感谢反馈，我们已收到你的建议") },
-            onDismiss = { showFeedbackSheet = false },
         )
     }
 
@@ -435,6 +515,7 @@ fun ProfileScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .imePadding()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 20.dp)
@@ -444,7 +525,7 @@ fun ProfileScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("连接与模型设置", style = MaterialTheme.typography.titleLarge, color = colors.textPrimary)
                     Text(
-                        text = "在离线演示、直连模型与 MindNook 后端之间自由切换",
+                        text = "在离线演示、直连模型与配套后端之间自由切换",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
@@ -454,6 +535,7 @@ fun ProfileScreen(
                     onConfigOrScenarioChanged = onConfigOrScenarioChanged,
                     onReloadProfile = ::loadProfile,
                     initialExpandMockDebug = expandMockDebugOnOpen,
+                    onShowToast = onShowToast,
                 )
                 TextButton(
                     onClick = {

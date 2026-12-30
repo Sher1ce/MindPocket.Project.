@@ -1,5 +1,6 @@
 package cn.mindnook.mobile.ui.screens.notebook
 
+import android.content.Context
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -15,6 +16,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -65,30 +67,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.data.AppConfig
 import cn.mindnook.mobile.data.ConnectionMode
+import cn.mindnook.mobile.data.memory.LocalMemoryDatabase
+import cn.mindnook.mobile.data.memory.LocalMemoryEngine
+import cn.mindnook.mobile.data.memory.MemoryEntry
+import cn.mindnook.mobile.data.memory.MemoryKind
+import cn.mindnook.mobile.data.memory.MemorySource
 import cn.mindnook.mobile.data.network.DirectLlmClient
 import cn.mindnook.mobile.data.network.DirectLlmEvent
 import cn.mindnook.mobile.data.network.DirectLlmMessage
+import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.MasteryStatus
 import cn.mindnook.mobile.ui.components.HairlineDivider
 import cn.mindnook.mobile.ui.components.MasteryStatusPill
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.isReducedMotionEnabled
 import cn.mindnook.mobile.ui.components.mnPressScale
+import cn.mindnook.mobile.ui.components.rememberMindNookHaptics
 import cn.mindnook.mobile.ui.state.SubjectSpace
 import cn.mindnook.mobile.ui.theme.MindNookTheme
 import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** 单次反向教学评估结果（可回写至学习报告的真实表达与低提示证据）。 */
 data class ReverseTeachingEvaluation(
@@ -104,14 +116,80 @@ data class ReverseTeachingEvaluation(
     val modeLabel: String,
 )
 
-/** 运行期轻量反向教学证据记录库（供「学习报告」六维认知雷达与六档分布实时引用）。 */
+/**
+ * 本地记忆引擎解析器：优先使用调用方传入的 [MindNookRepository.localMemoryEngine]，
+ * 兼容旧无参调用时自动回落至同一份持久化 SQLite 数据库（`mindnook_local_memory.db`），确保杀进程不丢证据。
+ */
+internal object FallbackLocalMemoryEngineHolder {
+    @Volatile
+    private var fallbackEngine: LocalMemoryEngine? = null
+
+    fun resolve(repository: MindNookRepository?, context: Context): LocalMemoryEngine {
+        if (repository != null) return repository.localMemoryEngine
+        val cached = fallbackEngine
+        if (cached != null) return cached
+        return synchronized(this) {
+            fallbackEngine ?: LocalMemoryEngine(
+                LocalMemoryDatabase(context.applicationContext),
+            ).also { fallbackEngine = it }
+        }
+    }
+}
+
+/** 运行期轻量「讲给我听」证据记录库（与 LocalMemoryEngine SQLite 双向同步，供学习报告与知识地图实时读取）。 */
 object ReverseTeachingSessionStore {
     private val _records = MutableStateFlow<List<ReverseTeachingEvaluation>>(emptyList())
     val records: StateFlow<List<ReverseTeachingEvaluation>> = _records.asStateFlow()
 
+    @Volatile
+    private var syncedMode: ConnectionMode? = null
+
     fun record(evaluation: ReverseTeachingEvaluation) {
         val current = _records.value.filterNot { it.topicId == evaluation.topicId }
         _records.value = listOf(evaluation) + current
+    }
+
+    internal fun syncFromLocalMemory(profileMode: ConnectionMode, entries: List<MemoryEntry>) {
+        val persisted = entries
+            .filter { it.source == MemorySource.REVERSE_TEACHING }
+            .mapNotNull { entry ->
+                val topicId = entry.scopeId?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                val topic = ReverseTopicCatalog.topics.firstOrNull { it.id == topicId } ?: return@mapNotNull null
+                val verdict = when (entry.kind) {
+                    MemoryKind.MASTERED_FACT -> MasteryStatus.CAN_TEACH
+                    MemoryKind.WEAK_POINT -> MasteryStatus.GUIDED
+                    else -> return@mapNotNull null
+                }
+                ReverseTeachingEvaluation(
+                    topicId = topic.id,
+                    topicTitle = topic.title,
+                    subjectLabel = topic.subjectLabel,
+                    verdict = verdict,
+                    coveredConcepts = if (verdict == MasteryStatus.CAN_TEACH) {
+                        topic.concepts.map { it.label }
+                    } else {
+                        emptyList()
+                    },
+                    missingConcepts = emptyList(),
+                    detectedMisconceptions = emptyList(),
+                    roundsCompleted = entry.evidenceCount.coerceAtLeast(1),
+                    summary = entry.content,
+                    modeLabel = "本地学习记忆",
+                )
+            }
+
+        if (syncedMode != profileMode) {
+            syncedMode = profileMode
+            _records.value = persisted.distinctBy { it.topicId }
+            return
+        }
+
+        if (persisted.isEmpty()) return
+        val existingIds = _records.value.map { it.topicId }.toSet()
+        val missing = persisted.filterNot { it.topicId in existingIds }.distinctBy { it.topicId }
+        if (missing.isNotEmpty()) {
+            _records.value = _records.value + missing
+        }
     }
 }
 
@@ -136,6 +214,7 @@ private data class MisconceptionRule(
 
 private data class ReverseTeachingTopic(
     val id: String,
+    val subjectId: String,
     val title: String,
     val subjectLabel: String,
     val difficultyHint: String,
@@ -157,6 +236,7 @@ private object ReverseTopicCatalog {
     val topics: List<ReverseTeachingTopic> = listOf(
         ReverseTeachingTopic(
             id = TOPIC_LIMIT_VALUE,
+            subjectId = SubjectSpace.ID_MATH,
             title = "函数极限与函数值",
             subjectLabel = "高等数学",
             difficultyHint = "高频概念混淆",
@@ -190,10 +270,11 @@ private object ReverseTopicCatalog {
             misconceptions = misconceptionRules(),
             counterexampleFollowUp = "哦我好像抓到关键了！那老师我再追问一个反例：如果我给这个函数强行补一个定义 f(1)=100，x→1 时的极限会跟着变成 100 吗？另外，如果左边逼近 2、右边逼近 3，极限还存在吗？",
             closingChallengeFollowUp = "听完我彻底不把极限和函数值混在一起了！最后帮我收个口：那什么时候才可以放心把 x₀ 直接代入算出极限呢？",
-            llmSystemPrompt = "你是 MindNook 里的「有疑惑的大学学弟/学妹」，用户现在扮演老师给你讲解「函数极限与函数值的区别」。规则：1）始终用自然诚恳的学生口吻，每次回复控制在 65-110 字；2）先复述老师讲对的点，再针对老师没讲透的边界（如强行改 f(1)=100、左右极限不相等、连续才是特例）抛出一个具体反例追问；3）严禁自己长篇大论科普或直接给出标准答案，要引导老师讲透。",
+            llmSystemPrompt = "你是 MindPocket 里的「有疑惑的大学学弟/学妹」，用户现在扮演老师给你讲解「函数极限与函数值的区别」。规则：1）始终用自然诚恳的学生口吻，每次回复控制在 65-110 字；2）先复述老师讲对的点，再针对老师没讲透的边界（如强行改 f(1)=100、左右极限不相等、连续才是特例）抛出一个具体反例追问；3）严禁自己长篇大论科普或直接给出标准答案，要引导老师讲透。",
         ),
         ReverseTeachingTopic(
             id = TOPIC_LHOPITAL,
+            subjectId = SubjectSpace.ID_MATH,
             title = "洛必达法则条件",
             subjectLabel = "高等数学",
             difficultyHint = "期末易踩陷阱",
@@ -234,10 +315,11 @@ private object ReverseTopicCatalog {
             ),
             counterexampleFollowUp = "原来震荡只是「这条路走不通」！那老师追问两个实战坑：如果连续求导一次后发现式子变成 (1+x)/(2+x) 已经不是 0/0 型了，还能接着求导吗？遇到 0·∞ 型又该怎么处理？",
             closingChallengeFollowUp = "太清晰了！最后考考我理解得对不对：也就是说以后做未定式极限，动笔求导前我最应该先做哪一步检查？",
-            llmSystemPrompt = "你是 MindNook 里的「有疑惑的大学学弟/学妹」，用户现在扮演老师给你讲解「洛必达法则的适用条件与失效陷阱」。规则：1）保持自然谦虚的学生语气，每次回复 65-110 字；2）针对老师的讲解，追问一个具体反例（例如非未定式继续求导会算错、0·∞ 需转化、导数比震荡≠原极限不存在）；3）绝不抢答替老师总结标准答案。",
+            llmSystemPrompt = "你是 MindPocket 里的「有疑惑的大学学弟/学妹」，用户现在扮演老师给你讲解「洛必达法则的适用条件与失效陷阱」。规则：1）保持自然谦虚的学生语气，每次回复 65-110 字；2）针对老师的讲解，追问一个具体反例（例如非未定式继续求导会算错、0·∞ 需转化、导数比震荡≠原极限不存在）；3）绝不抢答替老师总结标准答案。",
         ),
         ReverseTeachingTopic(
             id = TOPIC_BINARY_SEARCH,
+            subjectId = SubjectSpace.ID_CPP,
             title = "二分查找边界",
             subjectLabel = "数据结构 / C++",
             difficultyHint = "机试高频死循环",
@@ -278,7 +360,7 @@ private object ReverseTopicCatalog {
             ),
             counterexampleFollowUp = "用区间定义瞬间通透了！那老师我举个反例验证下：如果我定的是左闭右闭 [left, right]，但手滑把 right 更新写成了 right = mid，是不是在只剩 1 个元素时会死循环？那左闭右开 [left, right) 又该怎么配对呢？",
             closingChallengeFollowUp = "彻底懂了！顺便请教一个工程小坑：计算 mid 时直接写 (left + right) / 2 在超大数组里会出什么问题呀？",
-            llmSystemPrompt = "你是 MindNook 里的「有疑惑的计科学弟/学妹」，用户现在扮演老师给你讲解「二分查找的边界条件与区间不变量」。规则：1）保持真诚好奇的学生口吻，每次回复 65-110 字；2）根据老师的回答，用具体边界反例追问（如 [left, right] 写 right=mid 的死循环、[left, right) 如何配对、mid 溢出）；3）不要自己代答标准结论，让老师把边界讲透。",
+            llmSystemPrompt = "你是 MindPocket 里的「有疑惑的计科学弟/学妹」，用户现在扮演老师给你讲解「二分查找的边界条件与区间不变量」。规则：1）保持真诚好奇的学生口吻，每次回复 65-110 字；2）根据老师的回答，用具体边界反例追问（如 [left, right] 写 right=mid 的死循环、[left, right) 如何配对、mid 溢出）；3）不要自己代答标准结论，让老师把边界讲透。",
         ),
     )
 
@@ -304,28 +386,39 @@ private data class ReverseChatBubble(
 )
 
 /**
- * 「AI 反向教学 · 今天你当老师」独立弹窗（书院纸墨 × 矿物四色）：
+ * 「讲给我听」独立弹窗（书院纸墨 × 矿物四色）：
  * - 支持 3 个高频考点：`函数极限与函数值`、`洛必达法则条件`、`二分查找边界`；
- * - 双模无缝运行：
- *   1. `DIRECT_LLM` 且已填 API Key：优先调用 `DirectLlmClient.default.streamChat(...)` 让 AI 扮演疑惑学生多轮追问并流式输出，支持随时取消与脱敏报错回退；
- *   2. 离线 `MOCK` / 未填 Key / 网络异常：走确定性苏格拉底追问引擎，识别关键概念与常见混淆、给出反例追问，2–3 轮后产出「反向教学评估卡」。
+ * - 双模无缝运行，并在完成评估时通过 `LocalMemoryEngine.recordReverseTeachingOutcome(...)` 真实持久化至本地 SQLite。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ReverseTeachingSheet(
     initialTopicId: String? = null,
+    repository: MindNookRepository? = null,
     onDismiss: () -> Unit,
     onCompleted: ((ReverseTeachingEvaluation) -> Unit)? = null,
 ) {
     val colors = MindNookTheme.colors
+    val context = LocalContext.current
     val reducedMotion = isReducedMotionEnabled()
+    val haptics = rememberMindNookHaptics()
     val scope = rememberCoroutineScope()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val listState = rememberLazyListState()
+    val memoryEngine = remember(repository, context) {
+        FallbackLocalMemoryEngineHolder.resolve(repository, context)
+    }
 
     val runtimeConfig by AppConfig.configFlow.collectAsState()
     val isDirectConfigured = runtimeConfig.connectionMode == ConnectionMode.DIRECT_LLM &&
         runtimeConfig.directApiKey.isNotBlank()
+
+    LaunchedEffect(memoryEngine, runtimeConfig.connectionMode) {
+        val persisted = withContext(Dispatchers.IO) {
+            runCatching { memoryEngine.list(profileMode = runtimeConfig.connectionMode) }.getOrDefault(emptyList())
+        }
+        ReverseTeachingSessionStore.syncFromLocalMemory(runtimeConfig.connectionMode, persisted)
+    }
 
     var selectedTopicId by remember(initialTopicId) {
         mutableStateOf(ReverseTopicCatalog.byId(initialTopicId).id)
@@ -337,6 +430,7 @@ fun ReverseTeachingSheet(
     }
     val useDirectLlm = isDirectConfigured && !forceOfflineFallback
 
+    var sessionNonce by remember(selectedTopicId) { mutableStateOf(System.currentTimeMillis()) }
     var messages by remember(selectedTopicId) {
         mutableStateOf(
             listOf(
@@ -344,7 +438,7 @@ fun ReverseTeachingSheet(
                     id = "open_${topic.id}",
                     isTeacher = false,
                     content = topic.openingStudentMessage,
-                    tag = "AI 学生提问",
+                    tag = "提问",
                 ),
             ),
         )
@@ -378,12 +472,13 @@ fun ReverseTeachingSheet(
         forceOfflineFallback = false
         selectedTopicId = nextTopicId
         val nextTopic = ReverseTopicCatalog.byId(nextTopicId)
+        sessionNonce = System.currentTimeMillis()
         messages = listOf(
             ReverseChatBubble(
-                id = "open_${nextTopic.id}_${System.currentTimeMillis()}",
+                id = "open_${nextTopic.id}_$sessionNonce",
                 isTeacher = false,
                 content = nextTopic.openingStudentMessage,
-                tag = "AI 学生提问",
+                tag = "提问",
             ),
         )
     }
@@ -394,10 +489,28 @@ fun ReverseTeachingSheet(
             topic = topic,
             teacherUtterances = teacherTexts,
             roundsCompleted = rounds,
-            modeLabel = if (useDirectLlm) "直连 AI 学生 · ${runtimeConfig.directModel}" else "苏格拉底追问引擎",
+            modeLabel = if (useDirectLlm) "直连追问 · ${runtimeConfig.directModel}" else "离线追问",
         )
         evaluation = result
+        haptics.confirm()
         ReverseTeachingSessionStore.record(result)
+        val persistMode = runtimeConfig.connectionMode
+        val dedupe = "rev_${sessionNonce}_${result.topicId}_$rounds"
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                memoryEngine.recordReverseTeachingOutcome(
+                    profileMode = persistMode,
+                    subjectId = topic.subjectId,
+                    topicKey = result.topicId,
+                    topicTitle = result.topicTitle,
+                    passedIndependently = result.verdict == MasteryStatus.CAN_TEACH,
+                    missingConcepts = result.missingConcepts,
+                    detectedMisconceptions = result.detectedMisconceptions,
+                    summary = result.summary,
+                    dedupeKey = dedupe,
+                )
+            }
+        }
         onCompleted?.invoke(result)
     }
 
@@ -457,7 +570,7 @@ fun ReverseTeachingSheet(
 
         // 直连大模型模式：实时流式调用 DirectLlmClient.default.streamChat
         val streamingId = "student_stream_${System.currentTimeMillis()}"
-        val placeholderTag = if (nextRound >= 2) "AI 学生深度追问" else "AI 学生反例追问"
+        val placeholderTag = if (nextRound >= 2) "深度追问" else "反例追问"
         val withPlaceholder = afterTeacher + ReverseChatBubble(
             id = streamingId,
             isTeacher = false,
@@ -467,29 +580,47 @@ fun ReverseTeachingSheet(
         )
         messages = withPlaceholder
 
-        val llmMessages = buildList {
-            val roundHint = if (nextRound >= 3) {
-                "这是第 3 轮，请简洁肯定老师讲明白的地方并指出 1 处最值得记住的边界要点，然后礼貌结束提问。"
-            } else {
-                "这是第 $nextRound 轮，请先简短反馈再抛出一个具体的反例追问。"
-            }
-            add(DirectLlmMessage(role = "system", content = "${topic.llmSystemPrompt} $roundHint"))
-            afterTeacher.forEach { bubble ->
-                add(
-                    DirectLlmMessage(
-                        role = if (bubble.isTeacher) "user" else "assistant",
-                        content = bubble.content,
-                    ),
-                )
-            }
-        }
-
         activeJob?.cancel()
         activeJob = scope.launch {
             isResponding = true
             val accumulated = StringBuilder()
             var streamFailed = false
             try {
+                val memoryBlock = withContext(Dispatchers.IO) {
+                    runCatching {
+                        repository?.buildLocalMemoryContext(
+                            subjectId = topic.subjectId,
+                            userQuery = clean,
+                            profileMode = runtimeConfig.connectionMode,
+                        )?.promptBlock.orEmpty()
+                    }.getOrDefault("")
+                }
+                val roundHint = if (nextRound >= 3) {
+                    "这是第 3 轮，请简洁肯定老师讲明白的地方并指出 1 处最值得记住的边界要点，然后礼貌结束提问。"
+                } else {
+                    "这是第 $nextRound 轮，请先简短反馈再抛出一个具体的反例追问。"
+                }
+                val systemPrompt = buildString {
+                    append(topic.llmSystemPrompt)
+                    append(' ')
+                    append(roundHint)
+                    if (memoryBlock.isNotBlank()) {
+                        append("\n\n")
+                        append(memoryBlock)
+                    }
+                }
+                val llmMessages = buildList {
+                    add(DirectLlmMessage(role = "system", content = systemPrompt))
+                    afterTeacher.forEach { bubble ->
+                        add(
+                            DirectLlmMessage(
+                                role = if (bubble.isTeacher) "user" else "assistant",
+                                content = bubble.content,
+                            ),
+                        )
+                    }
+                }
+
                 DirectLlmClient.default.streamChat(runtimeConfig, llmMessages).collect { event ->
                     when (event) {
                         is DirectLlmEvent.Delta -> {
@@ -593,7 +724,7 @@ fun ReverseTeachingSheet(
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = "AI 反向教学 · 今天你当老师",
+                            text = "讲给我听",
                             style = MaterialTheme.typography.titleMedium,
                             color = colors.textPrimary,
                             maxLines = 1,
@@ -603,18 +734,16 @@ fun ReverseTeachingSheet(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(if (useDirectLlm) colors.growth else colors.primary),
-                            )
+                            if (useDirectLlm) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.growth),
+                                )
+                            }
                             Text(
-                                text = if (useDirectLlm) {
-                                    "直连 AI 学生 · ${runtimeConfig.directModel}"
-                                } else {
-                                    "离线苏格拉底追问引擎 · 经住反例才算真学会"
-                                },
+                                text = "用自己的话讲一遍，我来追问。讲得通，才算真会。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = colors.textSecondary,
                                 maxLines = 1,
@@ -626,7 +755,7 @@ fun ReverseTeachingSheet(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
                         onClick = { resetSession(selectedTopicId) },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
@@ -640,7 +769,7 @@ fun ReverseTeachingSheet(
                             activeJob?.cancel()
                             onDismiss()
                         },
-                        modifier = Modifier.size(36.dp),
+                        modifier = Modifier.size(44.dp),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
@@ -896,9 +1025,9 @@ fun ReverseTeachingSheet(
                     placeholder = {
                         Text(
                             text = if (evaluation == null) {
-                                "用自己的话讲给 AI 学生听…"
+                                "用自己的话讲一遍…"
                             } else {
-                                "已产出评估卡，可继续补充或切换考点"
+                                "已生成讲授复盘，可继续补充或换一题"
                             },
                             style = MaterialTheme.typography.bodySmall,
                         )
@@ -1066,7 +1195,7 @@ private fun ReverseTeachingEvaluationCard(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "反向教学评估卡",
+                        text = "讲授复盘",
                         style = MaterialTheme.typography.titleMedium,
                         color = colors.textPrimary,
                     )
@@ -1164,7 +1293,7 @@ private fun ReverseTeachingEvaluationCard(
             }
 
             Text(
-                text = "本条「知识表达」与「低提示依赖」证据已同步记入学习报告（${evaluation.modeLabel}）",
+                text = "已写入本地学习记忆（${evaluation.modeLabel}），重启不丢失",
                 style = MaterialTheme.typography.labelSmall,
                 color = colors.textSecondary,
             )
@@ -1177,9 +1306,11 @@ private fun ReverseTeachingEvaluationCard(
                     onClick = onTryNextTopic,
                     border = BorderStroke(1.dp, colors.border),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp),
                 ) {
-                    Text("换一题当老师", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
+                    Text("换一题讲", style = MaterialTheme.typography.labelMedium, color = colors.textPrimary)
                 }
                 Button(
                     onClick = onFinish,
@@ -1188,7 +1319,9 @@ private fun ReverseTeachingEvaluationCard(
                         contentColor = colors.onPrimary,
                     ),
                     shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 44.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
@@ -1196,7 +1329,7 @@ private fun ReverseTeachingEvaluationCard(
                         modifier = Modifier.size(15.dp),
                     )
                     Spacer(Modifier.size(4.dp))
-                    Text("收下证据", style = MaterialTheme.typography.labelMedium)
+                    Text("收下记录", style = MaterialTheme.typography.labelMedium)
                 }
             }
         }

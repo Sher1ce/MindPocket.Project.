@@ -13,11 +13,12 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -64,7 +65,6 @@ import cn.mindnook.mobile.ui.components.MindNookShimmerCard
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.RichLearningText
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.state.LocalLearningPrefs
 import cn.mindnook.mobile.ui.state.NotebookFlashcardItem
 import cn.mindnook.mobile.ui.state.NotebookNoteItem
@@ -344,7 +344,7 @@ fun NotebookNotesSubView(
                 }
             }
         } else {
-            itemsIndexed(filteredNotes, key = { _, item -> item.id }) { index, note ->
+            items(filteredNotes, key = { it.id }) { note ->
                 val isArchived = note.id in archivedIds
                 Surface(
                     color = if (isArchived) colors.subtle else colors.card,
@@ -352,7 +352,6 @@ fun NotebookNotesSubView(
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .mnStaggerEnter(index = index)
                         .clip(RoundedCornerShape(22.dp))
                         .mnPressScale { readingNote = note },
                 ) {
@@ -820,6 +819,7 @@ private fun NoteDetailBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 22.dp)
                 .padding(bottom = 28.dp),

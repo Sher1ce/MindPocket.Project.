@@ -3,18 +3,18 @@ package cn.mindnook.mobile.ui.screens.notebook
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -40,13 +40,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cn.mindnook.mobile.data.mock.MockDesignFixtures
+import cn.mindnook.mobile.data.repository.MindNookRepository
 import cn.mindnook.mobile.model.EnglishStage
 import cn.mindnook.mobile.model.MasteryStatus
 import cn.mindnook.mobile.ui.components.MasteryStatusPill
 import cn.mindnook.mobile.ui.components.MineralPill
 import cn.mindnook.mobile.ui.components.mindNookContentTransition
 import cn.mindnook.mobile.ui.components.mnPressScale
-import cn.mindnook.mobile.ui.components.mnStaggerEnter
 import cn.mindnook.mobile.ui.screens.courses.GoalAssessmentCard
 import cn.mindnook.mobile.ui.screens.lesson.LessonCatalogData
 import cn.mindnook.mobile.ui.state.CustomWeakMistakeItem
@@ -59,7 +59,7 @@ import cn.mindnook.mobile.ui.theme.TABULAR_NUMBERS
 
 /**
  * 笔记本工作台 · 第 3 页签「学习」：
- * - 顶部清爽 3 格胶囊子切换：`课程` ｜ `笔记` ｜ `错题本`，彼此独立、告别混杂长滚动；
+ * - 单行清爽子切换：`课程` ｜ `笔记` ｜ `错题本`，课程态右侧内嵌轻量 `地图/列表` 切换胶囊，省掉额外垂直栏位；
  * - 「笔记」与「错题本」子视图独立拆分在 `NotebookNotesAndMistakesViews.kt`。
  */
 @Composable
@@ -75,10 +75,12 @@ fun NotebookNotesCoursesTab(
     onJumpToSources: () -> Unit,
     onRelearnInChat: (String) -> Unit,
     onShowToast: (String) -> Unit,
+    repository: MindNookRepository? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MindNookTheme.colors
     var activeSubTab by remember(notebook.id) { mutableIntStateOf(0) } // 0 = 课程, 1 = 笔记, 2 = 错题本
+    var courseViewMode by remember(notebook.id) { mutableIntStateOf(0) } // 0 = 列表, 1 = 知识地图
 
     val chapters = remember(notebook.id) {
         LessonCatalogData.chaptersForSubject(notebook.id, EnglishStage.CET6)
@@ -94,42 +96,94 @@ fun NotebookNotesCoursesTab(
     val carelessReminders = archiveGroup?.carelessReminders.orEmpty()
 
     Column(modifier = modifier.fillMaxSize()) {
-        // 顶部 3 格胶囊子切换：课程 ｜ 笔记 ｜ 错题本
+        // 顶部单行子切换：课程 ｜ 笔记 ｜ 错题本 + 右侧轻量 地图/列表 图标胶囊（减少顶部垂直高度占用）
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 10.dp),
+                .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
+            val mistakeCount = customMistakes.size + weakQuestions.size + carelessReminders.size
             val subTabs = listOf(
-                "课程 (${chapters.size})",
-                "笔记 (${notes.size})",
-                "错题本 (${customMistakes.size + weakQuestions.size + carelessReminders.size})",
+                "课程 ${chapters.size}",
+                "笔记 ${notes.size}",
+                "错题 $mistakeCount",
             )
-            subTabs.forEachIndexed { idx, label ->
-                val selected = activeSubTab == idx
-                Surface(
-                    color = if (selected) colors.primary else colors.card,
-                    shape = RoundedCornerShape(18.dp),
-                    border = if (selected) null else BorderStroke(1.dp, colors.border),
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(18.dp))
-                        .mnPressScale(pressedScale = 0.97f) { activeSubTab = idx },
-                ) {
-                    Box(
-                        modifier = Modifier.padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
+            Row(
+                modifier = Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                subTabs.forEachIndexed { idx, label ->
+                    val selected = activeSubTab == idx
+                    Surface(
+                        color = if (selected) colors.primary else colors.card,
+                        shape = RoundedCornerShape(16.dp),
+                        border = if (selected) null else BorderStroke(1.dp, colors.border),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(16.dp))
+                            .mnPressScale(pressedScale = 0.97f) { activeSubTab = idx },
                     ) {
+                        Box(
+                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 4.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFeatureSettings = TABULAR_NUMBERS,
+                                ),
+                                color = if (selected) colors.onPrimary else colors.textSecondary,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (activeSubTab == 0) {
+                val showingMap = courseViewMode == 1
+                Surface(
+                    color = if (showingMap) colors.primarySoft else colors.card,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(
+                        width = 1.dp,
+                        color = if (showingMap) colors.primary.copy(alpha = 0.30f) else colors.border,
+                    ),
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 44.dp, minHeight = 44.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .mnPressScale(pressedScale = 0.96f) {
+                            courseViewMode = if (showingMap) 0 else 1
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Icon(
+                            imageVector = if (showingMap) {
+                                Icons.AutoMirrored.Rounded.FormatListBulleted
+                            } else {
+                                Icons.Rounded.Explore
+                            },
+                            contentDescription = if (showingMap) "切换课程列表" else "切换知识地图",
+                            tint = if (showingMap) colors.primary else colors.textSecondary,
+                            modifier = Modifier.size(16.dp),
+                        )
                         Text(
-                            text = label,
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFeatureSettings = TABULAR_NUMBERS,
+                            text = if (showingMap) "列表" else "地图",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.SemiBold,
                             ),
-                            color = if (selected) colors.onPrimary else colors.textSecondary,
-                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (showingMap) colors.primary else colors.textSecondary,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }
@@ -145,12 +199,14 @@ fun NotebookNotesCoursesTab(
             when (subIdx) {
                 0 -> NotebookCoursesSubView(
                     notebook = notebook,
+                    courseViewMode = courseViewMode,
                     chapters = chapters,
                     lastStudiedChapterKey = lastStudiedChapterKey,
                     completedLectureKeys = completedLectureKeys,
                     onOpenLecture = onOpenLecture,
                     onJumpToSources = onJumpToSources,
                     onShowToast = onShowToast,
+                    repository = repository,
                     modifier = Modifier.fillMaxSize(),
                 )
 
@@ -179,108 +235,44 @@ fun NotebookNotesCoursesTab(
 @Composable
 private fun NotebookCoursesSubView(
     notebook: SubjectSpace,
+    courseViewMode: Int,
     chapters: List<Triple<String, String, String>>,
     lastStudiedChapterKey: String?,
     completedLectureKeys: Set<String>,
     onOpenLecture: (String) -> Unit,
     onJumpToSources: () -> Unit,
     onShowToast: (String) -> Unit,
+    repository: MindNookRepository?,
     modifier: Modifier = Modifier,
 ) {
-    val colors = MindNookTheme.colors
-    var courseViewMode by remember(notebook.id) { mutableIntStateOf(0) } // 0 = 列表, 1 = 知识地图
-
-    Column(modifier = modifier.fillMaxSize()) {
-        // 顶部克制的分段切换：列表 / 知识地图
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp)
-                .padding(top = 2.dp, bottom = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = if (courseViewMode == 0) "章节讲义与通关评估" else "S 型知识探索路径",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.textSecondary,
+    AnimatedContent(
+        targetState = courseViewMode,
+        transitionSpec = { mindNookContentTransition() },
+        label = "courses_list_or_map",
+        modifier = modifier.fillMaxSize(),
+    ) { mode ->
+        if (mode == 1) {
+            KnowledgeMapView(
+                notebook = notebook,
+                chapters = chapters,
+                lastStudiedChapterKey = lastStudiedChapterKey,
+                completedLectureKeys = completedLectureKeys,
+                onOpenLecture = onOpenLecture,
+                onJumpToSources = onJumpToSources,
+                onShowToast = onShowToast,
+                repository = repository,
+                modifier = Modifier.fillMaxSize(),
             )
-            Surface(
-                color = colors.subtle,
-                shape = RoundedCornerShape(14.dp),
-                border = BorderStroke(1.dp, colors.border),
-            ) {
-                Row(
-                    modifier = Modifier.padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    val modes = listOf(
-                        "列表" to Icons.AutoMirrored.Rounded.FormatListBulleted,
-                        "知识地图" to Icons.Rounded.Explore,
-                    )
-                    modes.forEachIndexed { idx, (label, icon) ->
-                        val selected = courseViewMode == idx
-                        Surface(
-                            color = if (selected) colors.card else androidx.compose.ui.graphics.Color.Transparent,
-                            shape = RoundedCornerShape(11.dp),
-                            border = if (selected) BorderStroke(1.dp, colors.border) else null,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
-                                .mnPressScale(pressedScale = 0.96f) { courseViewMode = idx },
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null,
-                                    tint = if (selected) colors.primary else colors.textSecondary,
-                                    modifier = Modifier.size(14.dp),
-                                )
-                                Text(
-                                    text = label,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (selected) colors.primary else colors.textSecondary,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        AnimatedContent(
-            targetState = courseViewMode,
-            transitionSpec = { mindNookContentTransition() },
-            label = "courses_list_or_map",
-            modifier = Modifier.weight(1f),
-        ) { mode ->
-            if (mode == 1) {
-                KnowledgeMapView(
-                    notebook = notebook,
-                    chapters = chapters,
-                    lastStudiedChapterKey = lastStudiedChapterKey,
-                    completedLectureKeys = completedLectureKeys,
-                    onOpenLecture = onOpenLecture,
-                    onJumpToSources = onJumpToSources,
-                    onShowToast = onShowToast,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            } else {
-                NotebookCoursesListView(
-                    notebook = notebook,
-                    chapters = chapters,
-                    lastStudiedChapterKey = lastStudiedChapterKey,
-                    completedLectureKeys = completedLectureKeys,
-                    onOpenLecture = onOpenLecture,
-                    onJumpToSources = onJumpToSources,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+        } else {
+            NotebookCoursesListView(
+                notebook = notebook,
+                chapters = chapters,
+                lastStudiedChapterKey = lastStudiedChapterKey,
+                completedLectureKeys = completedLectureKeys,
+                onOpenLecture = onOpenLecture,
+                onJumpToSources = onJumpToSources,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }
@@ -438,7 +430,7 @@ private fun NotebookCoursesListView(
                 }
             }
         } else {
-            itemsIndexed(chapters, key = { _, it -> it.first }) { index, (lectureKey, title, subtitle) ->
+            items(chapters, key = { it.first }) { (lectureKey, title, subtitle) ->
                 val completed = lectureKey in completedLectureKeys
                 val isLastStudied = lectureKey == lastStudiedChapterKey
                 Surface(
@@ -447,7 +439,6 @@ private fun NotebookCoursesListView(
                     border = BorderStroke(1.dp, colors.border),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .mnStaggerEnter(index = index)
                         .clip(RoundedCornerShape(22.dp))
                         .mnPressScale { onOpenLecture(lectureKey) },
                 ) {

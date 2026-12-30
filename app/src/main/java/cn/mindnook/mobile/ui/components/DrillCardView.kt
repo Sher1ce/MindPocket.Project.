@@ -44,6 +44,7 @@ fun DrillCardView(
     isSubmitting: Boolean,
     onSubmit: (answer: String, usedHint: Boolean, usedAnswer: Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    hintText: String? = null,
 ) {
     val colors = MindNookTheme.colors
     var selectedKey by remember(drill.drillId) { mutableStateOf<String?>(null) }
@@ -53,6 +54,7 @@ fun DrillCardView(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(22.dp),
         color = colors.card,
+        border = BorderStroke(1.dp, colors.border),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -95,7 +97,8 @@ fun DrillCardView(
                         .padding(top = 10.dp),
                 ) {
                     Text(
-                        text = "提示：先核查法则成立的必要前提，或尝试先拆项/同除主项，不要条件反射直接求导。",
+                        text = hintText?.trim()?.takeIf { it.isNotEmpty() }
+                            ?: "思考引导：先圈出题干中的关键词与限定条件，回忆对应概念或规则的成立前提，再逐项对比排除明显不符的干扰项。",
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.amber,
                         modifier = Modifier.padding(10.dp),
